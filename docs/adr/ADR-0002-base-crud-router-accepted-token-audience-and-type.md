@@ -29,15 +29,17 @@ flask-jwt-extended 4.6.0은 종류를 항상 `type`에 쓰고 이 이름을 바�
 | `audience` 인자 | 토큰의 `aud` | 결과 |
 |---|---|---|
 | 없음 | 없음 | 통과 |
-| 없음 | `X` 또는 `[X, Y]` | 거부 (`Invalid audience`) |
+| 없음 | 문자열이나 문자열 목록 (`X`, `[X, Y]`, `""`, `[]`, `["", X]` 모두) | 거부 (`Invalid audience`) |
 | `A` | 없음 | **통과** (`_validate_aud`가 `aud`가 없으면 바로 반환) |
 | `A` | `A` 또는 `[B, A]` | 통과 |
 | `A` | `B` 또는 `[B, C]` | 거부 (`Invalid audience`) |
 | `A` | 문자열도 문자열 목록도 아님 | 거부 (`Invalid claim format in token`) |
 | `["A"]` (목록) | 무엇이든 | 모든 토큰에서 `audience must be a string or None` 오류 |
 | `""` (빈 문자열) | 없음 | 통과 |
-| `""` | `X` 또는 `[X, Y]` | 거부 (`Invalid audience`) |
-| `""` | `""` 또는 `["", X]` | **통과** (빈 문자열도 기대 대상으로 그대로 비교한다) |
+| `""` | `""` 또는 `""`를 포함한 문자열 목록 (`["", X]`, `[X, ""]`) | **통과** (빈 문자열도 기대 대상으로 그대로 비교한다) |
+| `""` | `""`가 없는 문자열이나 문자열 목록 (`X`, `[X, Y]`, `[]`) | 거부 (`Invalid audience`) |
+
+`aud`가 문자열도 문자열 목록도 아니면(`null`, 숫자, 문자열이 아닌 값이 섞인 목록) `audience` 인자가 없든 `""`이든 `A`이든 `Invalid claim format in token`으로 거부된다. `audience`를 `""`로 넘길 때와 넘기지 않을 때가 다른 토큰은 `aud`가 `""`이거나 `""`를 포함한 문자열 목록인 토큰뿐이다(앞의 경우 통과, 뒤의 경우 거부).
 
 `jwt_audience`와 `jwt_accepted_token_type`을 넘기지 않은 `BaseCrudRouter`(python-jose 3.5.0)에 두 발급자의 토큰을 그대로 보낸 결과는 다음과 같다. 로그인 토큰 행은 flask-jwt-extended 4.6.0으로 만든 실제 토큰이고, 인가 서버 토큰 행은 위 claim 구성을 python-jose로 서명해 만든 토큰이다.
 
@@ -83,10 +85,10 @@ jwt_accepted_token_type: str | None = None,
 - `jwt_accepted_token_type`: 토큰의 종류를 담는 두 claim, `type`과 `token_type`을 모두 본다(`base_crud_router.py`의 상수 `TOKEN_TYPE_CLAIMS` 하나가 이름을 정한다). 둘 중 있는 claim은 전부 이 값과 정확히 같아야 통과한다. 값이 `null`이거나 문자열이 아니어도 claim이 있는 것으로 보고 거부한다. 두 claim이 모두 있으면 둘 다 같아야 하고, 둘 다 없는 토큰은 통과한다. 그 밖의 이름의 claim은 읽지 않는다.
 - 둘 다 `None`(기본값)이면 `get_user_id_from_token`은 `audience` 없이 디코딩하고 `type`도 `token_type`도 읽지 않는다. 이 동작을 고정하는 테스트가 `TestJwtValidationDefaults`와 `TestJwtLoginTokensWithoutTokenTypeOption`이다.
 - 거부는 기존과 같은 `401`, `code=INVALID_TOKEN`, `WWW-Authenticate: Bearer`다.
-- 빈 문자열이나 문자열이 아닌 값은 라우터를 만들 때 `ValueError`를 낸다. 이 값들은 검사를 끄지 않고 의도하지 않은 규칙을 만든다.
-  - 빈 `jwt_audience`: python-jose가 빈 문자열을 그대로 기대 대상으로 비교한다(위 표). `aud`에 실제 값이 있는 토큰은 모두 401이고(`audience`를 넘기지 않을 때와 같다), `aud`가 없는 토큰과 `aud`가 빈 문자열이거나 빈 문자열을 포함한 토큰이 통과한다.
-  - 빈 `jwt_accepted_token_type`: 종류 claim이 있는 토큰이 모두 401이고, 그 값이 빈 문자열인 토큰만 통과한다.
-  - 목록: `jwt_audience`는 python-jose가 모든 요청에서 `audience must be a string or None` 오류를 내 401이 된다. `jwt_accepted_token_type`은 어떤 claim 값과도 같지 않아 종류 claim이 있는 토큰이 모두 401이다.
+- 빈 문자열이나 문자열이 아닌 값은 라우터를 만들 때 `ValueError`를 낸다. 이 값들은 검사를 끄지 않고 의도하지 않은 규칙을 만든다. 아래 세 항목은 그 값을 받아들였다면 일어날 일이라서 라우터를 통해서는 요청까지 가지 않는다. 생성자를 거치지 않고 라우터의 `jwt_audience`·`jwt_accepted_token_type` 속성에 값을 넣어 요청을 보내 측정했다(python-jose 3.5.0). 빈 대상에 대한 python-jose 동작은 3.3.0에서도 같다.
+  - 빈 `jwt_audience`: python-jose가 빈 문자열을 다른 값과 똑같이 기대 대상으로 비교한다(위 표). `aud`가 없는 토큰, `aud`가 `""`인 토큰, `""`를 포함한 문자열 목록인 토큰이 통과한다. `aud`가 있는 나머지 토큰은 모두 401이다(`[]`과 `null`·숫자 같은 형식 오류 포함). `audience`를 넘기지 않을 때와 다른 점은 `aud`가 `""`이거나 `""`를 포함한 문자열 목록인 토큰이 401이 아니라 통과한다는 것뿐이다.
+  - 빈 `jwt_accepted_token_type`: 값이 `""`가 아닌 종류 claim이 하나라도 있는 토큰이 401이다(`null` 포함, 한쪽이 `""`여도 다른 쪽이 `""`가 아니면 401). 종류 claim이 없는 토큰은 통과하고, 있는 종류 claim이 모두 `""`인 토큰도 통과한다.
+  - 목록: `jwt_audience`는 python-jose가 모든 요청에서 `audience must be a string or None` 오류를 내 401이 된다(`aud`가 없는 토큰도 마찬가지). `jwt_accepted_token_type`은 종류 claim과 `!=`로 비교하므로, 종류 claim이 있고 그 값이 같은 목록이 아닌 토큰이 401이다. 종류 claim이 없는 토큰은 통과한다.
   - 설정이 비어 있을 때 나오는 값이 의도한 설정일 수는 없으므로 시작할 때 알린다.
 - 라우터의 속성으로 `jwt_audience`, `jwt_accepted_token_type`을 읽을 수 있다(`jwt_secret_key`와 같다).
 

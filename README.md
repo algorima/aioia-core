@@ -104,7 +104,9 @@ router = BaseCrudRouter(
 - `jwt_audience`만으로는 `aud`가 없는 토큰이 막히지 않습니다. 발급자가 `aud`를 점진적으로 붙이는 이행을 위한 동작입니다.
 - `jwt_accepted_token_type`은 `type`(flask-jwt-extended가 쓰는 이름)과 `token_type`(소비처의 인가 서버가 쓰는 이름) 두 claim을 봅니다. 그 밖의 이름의 claim은 읽지 않고, 종류 claim이 하나도 없는 토큰은 통과합니다.
 - 옵션을 켜면 `type`이나 `token_type`을 토큰 종류가 아닌 다른 뜻으로 쓰는 토큰도 값이 다르면 401입니다. 그런 토큰을 받는 앱은 이 옵션을 켜지 마세요. 넘기지 않으면 두 claim을 읽지 않습니다.
-- 빈 문자열이나 문자열이 아닌 값은 라우터를 만들 때 `ValueError`입니다. 빈 문자열은 검사를 끄지 않고 이상한 규칙을 만듭니다. 빈 `jwt_audience`는 `aud`에 실제 값이 있는 토큰을 모두 401로 만들고, 빈 `jwt_accepted_token_type`은 종류 claim이 있는 토큰을 모두 401로 만듭니다.
+- 빈 문자열이나 문자열이 아닌 값은 라우터를 만들 때 `ValueError`입니다. 빈 문자열은 검사를 끄지 않고 다른 규칙을 만들기 때문입니다. 아래는 그 값을 받아들였다면 일어날 일이라서 라우터를 통해서는 일어나지 않습니다.
+  - 빈 `jwt_audience`: python-jose가 `""`를 다른 값처럼 비교합니다. `aud`가 없는 토큰, `aud`가 `""`인 토큰, `""`를 포함한 문자열 목록인 토큰만 통과하고 `aud`가 있는 나머지 토큰은 모두 401입니다(`[]`도 401). `jwt_audience`를 넘기지 않을 때와 다른 점은 `aud`가 `""`이거나 `""`를 포함한 문자열 목록인 토큰이 401이 아니라 통과한다는 것뿐입니다.
+  - 빈 `jwt_accepted_token_type`: 값이 `""`가 아닌 종류 claim이 하나라도 있으면 401(`null` 포함)이고, 종류 claim이 없는 토큰은 통과합니다.
 - 근거와 후보: [ADR-0002](docs/adr/ADR-0002-base-crud-router-accepted-token-audience-and-type.md)
 
 ## 주요 기능

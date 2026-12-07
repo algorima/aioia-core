@@ -51,11 +51,21 @@ def _validate_jwt_option(name: str, value: str | None) -> None:
     """Reject a JWT option value that cannot be what the caller meant.
 
     An empty string is almost always an unset setting, and it does not switch the
-    check off. As an audience python-jose compares it literally: a token with a
-    real ``aud`` gets 401, as when no audience is set, and only a token with no
-    ``aud`` or an empty one passes. As an accepted token type it rejects every
-    token whose kind claim is not empty. A list is not a string: python-jose
-    raises on every request as an audience, and as a token type nothing equals it.
+    check off. If it were accepted:
+
+    - As an audience, python-jose would compare ``""`` like any other value. A
+      token with no ``aud``, with ``aud`` equal to ``""`` or with a list of
+      strings that contains ``""`` would pass. Every other token that carries
+      ``aud`` would get 401, a ``[]`` or a malformed ``aud`` included. Compared
+      with no audience, the only difference is for ``aud`` equal to ``""`` and
+      for the lists of strings that contain it, which pass instead of getting 401.
+    - As an accepted token type, a token with a ``type`` or ``token_type`` claim
+      whose value is not ``""`` would get 401. A token with no such claim passes.
+
+    A list is not a string either. As an audience python-jose would raise on
+    every request, tokens without ``aud`` included. As an accepted token type,
+    a kind claim that is not an equal list would get 401, because the claim is
+    compared with ``!=``, and a token with no kind claim passes.
     """
     if value is None:
         return
