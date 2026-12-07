@@ -42,8 +42,8 @@ optional_security = HTTPBearer(auto_error=False)
 
 # Names of the claims that tell access tokens apart from other token kinds (for
 # example refresh tokens). Issuers disagree on the name: flask-jwt-extended writes
-# ``type`` and other issuers write ``token_type``. See BaseCrudRouter's
-# ``jwt_accepted_token_type``.
+# ``type`` and a consumer's own authorization server writes ``token_type``. See
+# BaseCrudRouter's ``jwt_accepted_token_type``.
 TOKEN_TYPE_CLAIMS = ("type", "token_type")
 
 
@@ -153,7 +153,8 @@ class BaseCrudRouter(
                 rejects every token that carries an ``aud`` claim.
             jwt_accepted_token_type: The only value this router accepts in the
                 claims that name a token's kind: ``type`` (written by
-                flask-jwt-extended) and ``token_type`` (written by other issuers).
+                flask-jwt-extended) and ``token_type`` (written by a consumer's
+                own authorization server).
                 A token that carries either claim with any other value, null
                 included, is rejected, so a token that carries both needs the
                 accepted value in both. A token that carries neither claim is

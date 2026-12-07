@@ -39,7 +39,7 @@ flask-jwt-extended 4.6.0은 종류를 항상 `type`에 쓰고 이 이름을 바�
 | `""` | `X` 또는 `[X, Y]` | 거부 (`Invalid audience`) |
 | `""` | `""` 또는 `["", X]` | **통과** (빈 문자열도 기대 대상으로 그대로 비교한다) |
 
-`jwt_audience`와 `jwt_accepted_token_type`을 넘기지 않은 `BaseCrudRouter`(python-jose 3.5.0)에 두 발급자의 토큰을 그대로 보낸 결과는 다음과 같다. 로그인 토큰은 flask-jwt-extended 4.6.0으로 만든 실제 토큰이다.
+`jwt_audience`와 `jwt_accepted_token_type`을 넘기지 않은 `BaseCrudRouter`(python-jose 3.5.0)에 두 발급자의 토큰을 그대로 보낸 결과는 다음과 같다. 로그인 토큰 행은 flask-jwt-extended 4.6.0으로 만든 실제 토큰이고, 인가 서버 토큰 행은 위 claim 구성을 python-jose로 서명해 만든 토큰이다.
 
 | 토큰 | 결과 |
 |---|---|
@@ -90,7 +90,7 @@ jwt_accepted_token_type: str | None = None,
   - 설정이 비어 있을 때 나오는 값이 의도한 설정일 수는 없으므로 시작할 때 알린다.
 - 라우터의 속성으로 `jwt_audience`, `jwt_accepted_token_type`을 읽을 수 있다(`jwt_secret_key`와 같다).
 
-두 옵션을 모두 켠 라우터(`jwt_audience="https://api.example.test"`, `jwt_accepted_token_type="access"`)에 실제 토큰을 보낸 결과다. 로그인 토큰은 flask-jwt-extended 4.6.0이 만든 것이고, 테스트의 `make_login_claims`는 그 토큰과 같은 키 여덟 개를 담는다.
+두 옵션을 모두 켠 라우터(`jwt_audience="https://api.example.test"`, `jwt_accepted_token_type="access"`)에 토큰을 보낸 결과다. 로그인 토큰 행은 flask-jwt-extended 4.6.0이 만든 실제 토큰으로 확인했고, 테스트의 `make_login_claims`는 그 토큰과 같은 키 여덟 개를 담는다. 인가 서버 토큰 행은 위 Context 표의 claim 구성을 python-jose로 서명해 만든 토큰으로 확인했다(`TestJwtAuthServerShapedTokens`).
 
 | 토큰 | 결과 |
 |---|---|
@@ -105,7 +105,7 @@ jwt_accepted_token_type: str | None = None,
 - 하위 호환: 옵션을 넘기지 않으면 `audience=None`(python-jose의 기본 인자)으로 디코딩하고 `type`도 `token_type`도 읽지 않는다. 소비처는 이 라이브러리를 올려도 코드를 바꾸지 않아도 되고 인증 결과도 그대로다(후보 3을 고르지 않은 이유).
 - 대상이 없는 토큰을 통과시키는 이유: 발급자를 한 번에 바꿀 수 없다. `aud`가 없는 기존 토큰과 `aud`가 있는 새 토큰이 함께 도는 기간이 필요하다. 이 동작은 python-jose에 기댄 것이므로 테스트(`test_token_without_aud_is_accepted`)가 고정한다.
 - 두 검사를 독립으로 둔 이유: 후보 2의 단점. 대상은 표준 claim이고 종류 claim은 발급자가 정한 claim이라, 둘의 채택 시점이 다를 수 있다.
-- 종류 claim의 이름 `type`과 `token_type`은 라이브러리에 고정하고 값만 소비처가 정한다. "특정 프로젝트 규칙 하드코딩 지양"(`CLAUDE.md`)에 가장 적게 어긋나는 선이다. 두 이름 모두 특정 프로젝트의 규칙이 아니라 발급자(flask-jwt-extended, 인가 서버)가 정한 이름이다. 이름을 설정하게 하면 옵션이 셋이 되고, 발급자가 둘이면 이름도 둘이어야 해서 옵션 하나로 끝나지 않는다(후보 5).
+- 종류 claim의 이름 `type`과 `token_type`은 라이브러리에 고정하고 값만 소비처가 정한다. "특정 프로젝트 규칙 하드코딩 지양"(`CLAUDE.md`)에 가장 적게 어긋나는 선이다. 다만 `type`은 flask-jwt-extended가 정한 이름이지만 `token_type`은 소비처의 인가 서버 코드가 정한 이름이라 한 프로젝트의 관례다. 이 원칙에 어긋나는 부분이고, 이름을 `TOKEN_TYPE_CLAIMS` 상수 하나에 모아 두는 것으로 그 범위를 좁힌다. 이름을 설정하게 하면 옵션이 셋이 되고, 발급자가 둘이면 이름도 둘이어야 해서 옵션 하나로 끝나지 않는다(후보 5).
 - 두 claim을 모두 보는 이유: 한쪽 이름만 보면 다른 발급자의 리프레시 토큰이 통과한다(Context 표). 한쪽 이름을 필수로 요구하면 그 이름을 쓰지 않는 발급자의 토큰이 모두 막힌다. 그래서 "있는 claim은 모두 같아야 하고, 없는 claim은 요구하지 않는다"로 정한다.
 - 둘 다 같아야 하는 이유: 한 토큰에 두 claim이 다른 값으로 들어 있으면 어느 쪽이 맞는지 라우터가 알 수 없다. 액세스가 아니라는 신호가 하나라도 있는 쪽으로 거부한다.
 
