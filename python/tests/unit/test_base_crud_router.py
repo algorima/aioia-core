@@ -1,3 +1,4 @@
+import inspect
 import tempfile
 import time
 import unittest
@@ -759,6 +760,225 @@ class TestJwtValidationDefaults(JwtValidationTestCase):
         )
         self.assertEqual(resp.status_code, 401)
         self.assertEqual(resp.json()["detail"]["code"], INVALID_TOKEN)
+
+
+class TestJwtAudience(JwtValidationTestCase):
+    """jwt_audience: the one audience this router accepts."""
+
+    def setUp(self):
+        super().setUp()
+        self.client = self.build_client(jwt_audience=REST_AUDIENCE)
+
+    def test_token_without_aud_is_accepted(self):
+        """Tokens that carry no aud keep working, so issuers can migrate gradually."""
+        self.assert_accepted(self.client, make_claims())
+
+    def test_token_with_matching_aud_is_accepted(self):
+        """A token addressed to this audience is accepted."""
+        self.assert_accepted(self.client, make_claims(aud=REST_AUDIENCE))
+
+    def test_token_with_aud_list_containing_audience_is_accepted(self):
+        """aud may list several recipients; one of them being this audience is enough."""
+        self.assert_accepted(
+            self.client, make_claims(aud=[OTHER_AUDIENCE, REST_AUDIENCE])
+        )
+
+    def test_token_with_other_aud_is_rejected(self):
+        """A token addressed to another audience is rejected."""
+        self.assert_rejected(self.client, make_claims(aud=OTHER_AUDIENCE))
+
+    def test_token_with_aud_list_without_audience_is_rejected(self):
+        """A token whose aud list does not name this audience is rejected."""
+        self.assert_rejected(self.client, make_claims(aud=[OTHER_AUDIENCE, "third"]))
+
+    def test_malformed_aud_is_rejected(self):
+        """An aud that is neither a string nor a list of strings is rejected."""
+        self.assert_rejected(self.client, make_claims(aud=123))
+        self.assert_rejected(self.client, make_claims(aud=[REST_AUDIENCE, 1]))
+
+    def test_token_type_is_not_checked_without_accepted_token_type(self):
+        """The audience option alone does not look at token_type."""
+        self.assert_accepted(
+            self.client, make_claims(aud=REST_AUDIENCE, token_type="refresh")
+        )
+
+    def test_token_without_sub_is_rejected(self):
+        """Missing sub is still an invalid token when an audience is configured."""
+        claims = make_claims(aud=REST_AUDIENCE)
+        del claims["sub"]
+        self.assert_rejected(self.client, claims)
+
+    def test_expired_token_with_matching_aud_is_rejected(self):
+        """The audience option does not relax the other checks."""
+        self.assert_rejected(
+            self.client, make_claims(aud=REST_AUDIENCE, exp=int(time.time()) - 60)
+        )
+
+
+class TestJwtAcceptedTokenType(JwtValidationTestCase):
+    """jwt_accepted_token_type: the only token_type value this router accepts."""
+
+    def setUp(self):
+        super().setUp()
+        self.client = self.build_client(jwt_accepted_token_type="access")
+
+    def test_access_token_is_accepted(self):
+        """A token whose token_type equals the accepted value is accepted."""
+        self.assert_accepted(self.client, make_claims(token_type="access"))
+
+    def test_refresh_token_is_rejected(self):
+        """A token whose token_type differs is rejected, even without aud."""
+        self.assert_rejected(self.client, make_claims(token_type="refresh"))
+
+    def test_token_without_token_type_is_accepted(self):
+        """Tokens that carry no token_type (for example app login tokens) are accepted."""
+        self.assert_accepted(self.client, make_claims())
+
+    def test_null_token_type_is_rejected(self):
+        """A token_type that is present but null is present and not the accepted value."""
+        self.assert_rejected(self.client, make_claims(token_type=None))
+
+    def test_non_string_token_type_is_rejected(self):
+        """A token_type that is not the accepted string is rejected, whatever its type."""
+        for token_type in (["access"], 1, True, ""):
+            with self.subTest(token_type=token_type):
+                self.assert_rejected(self.client, make_claims(token_type=token_type))
+
+    def test_token_type_comparison_is_exact(self):
+        """The comparison is case-sensitive and does not trim."""
+        for token_type in ("Access", "access ", "ACCESS"):
+            with self.subTest(token_type=token_type):
+                self.assert_rejected(self.client, make_claims(token_type=token_type))
+
+    def test_aud_is_not_relaxed_by_accepted_token_type(self):
+        """The token type option alone does not accept tokens that carry aud."""
+        self.assert_rejected(
+            self.client, make_claims(aud=REST_AUDIENCE, token_type="access")
+        )
+
+    def test_token_without_sub_is_rejected(self):
+        """Missing sub is still an invalid token when a token type is configured."""
+        claims = make_claims(token_type="access")
+        del claims["sub"]
+        self.assert_rejected(self.client, claims)
+
+
+class TestJwtAudienceAndTokenType(JwtValidationTestCase):
+    """Both options together: a router that only accepts access tokens for itself."""
+
+    def setUp(self):
+        super().setUp()
+        self.client = self.build_client(
+            jwt_audience=REST_AUDIENCE, jwt_accepted_token_type="access"
+        )
+
+    def test_login_token_without_aud_and_token_type_is_accepted(self):
+        """Tokens from issuers that predate both claims keep working."""
+        self.assert_accepted(self.client, make_claims())
+
+    def test_access_token_for_this_audience_is_accepted(self):
+        """An access token addressed to this audience is accepted."""
+        self.assert_accepted(
+            self.client, make_claims(aud=REST_AUDIENCE, token_type="access")
+        )
+
+    def test_refresh_token_for_this_audience_is_rejected(self):
+        """Only the token type check stops a refresh token addressed to this audience."""
+        self.assert_rejected(
+            self.client, make_claims(aud=REST_AUDIENCE, token_type="refresh")
+        )
+
+    def test_access_token_for_other_audience_is_rejected(self):
+        """Only the audience check stops an access token addressed to another audience."""
+        self.assert_rejected(
+            self.client, make_claims(aud=OTHER_AUDIENCE, token_type="access")
+        )
+
+    def test_refresh_token_for_other_audience_is_rejected(self):
+        """A refresh token addressed to another audience fails both checks."""
+        self.assert_rejected(
+            self.client, make_claims(aud=OTHER_AUDIENCE, token_type="refresh")
+        )
+
+    def test_token_without_sub_is_rejected(self):
+        """Missing sub is still an invalid token when both options are configured."""
+        claims = make_claims(aud=REST_AUDIENCE, token_type="access")
+        del claims["sub"]
+        self.assert_rejected(self.client, claims)
+
+
+class TestJwtOptionStartupValidation(JwtValidationTestCase):
+    """The JWT options are checked when the router is built."""
+
+    def test_options_default_to_none(self):
+        """Not passing the options leaves both unset."""
+        router = self.build_router()
+        self.assertIsNone(router.jwt_audience)
+        self.assertIsNone(router.jwt_accepted_token_type)
+
+    def test_options_are_stored(self):
+        """The configured options are readable on the router."""
+        router = self.build_router(
+            jwt_audience=REST_AUDIENCE, jwt_accepted_token_type="access"
+        )
+        self.assertEqual(router.jwt_audience, REST_AUDIENCE)
+        self.assertEqual(router.jwt_accepted_token_type, "access")
+
+    def test_empty_audience_raises_error(self):
+        """An empty audience (for example an unset setting) must not silently disable the check."""
+        with self.assertRaises(ValueError) as context:
+            self.build_router(jwt_audience="")
+        self.assertIn("jwt_audience", str(context.exception))
+
+    def test_non_string_audience_raises_error(self):
+        """python-jose accepts one audience; a list would make every request fail."""
+        with self.assertRaises(ValueError) as context:
+            self.build_router(jwt_audience=[REST_AUDIENCE])
+        self.assertIn("jwt_audience", str(context.exception))
+
+    def test_empty_accepted_token_type_raises_error(self):
+        """An empty token type must not silently disable the check."""
+        with self.assertRaises(ValueError) as context:
+            self.build_router(jwt_accepted_token_type="")
+        self.assertIn("jwt_accepted_token_type", str(context.exception))
+
+    def positional_arguments(self) -> list[Any]:
+        """The ten positional arguments existing callers may already pass."""
+        return [
+            TestModel,
+            TestCreate,
+            TestUpdate,
+            self.session_factory,
+            MockUserInfoProvider(),
+            SECRET,
+            "test-items",
+            ["TestItems"],
+            TestRepositoryFactory(
+                repository_class=TestRepository,
+                db_session_factory=self.session_factory,
+            ),
+            None,  # manager_factory
+        ]
+
+    def test_existing_positional_call_still_works(self):
+        """Callers that pass every existing parameter positionally are unaffected."""
+        router = BaseCrudRouter[TestModel, TestCreate, TestUpdate, TestRepository](
+            *self.positional_arguments()
+        )
+        self.assertIsNone(router.jwt_audience)
+        self.assertIsNone(router.jwt_accepted_token_type)
+
+    def test_options_are_keyword_only_and_default_to_none(self):
+        """The options cannot take the place of a positional argument."""
+        parameters = inspect.signature(BaseCrudRouter.__init__).parameters
+        for name in ("jwt_audience", "jwt_accepted_token_type"):
+            with self.subTest(option=name):
+                self.assertEqual(parameters[name].kind, inspect.Parameter.KEYWORD_ONLY)
+                self.assertIsNone(parameters[name].default)
+        self.assertEqual(
+            parameters["manager_factory"].kind,
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+        )
 
 
 if __name__ == "__main__":
