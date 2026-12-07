@@ -82,6 +82,29 @@ const { data, total } = await repo.getList({
 
 응답은 `{"data": [...], "total": N}`입니다. `sort`와 `filters`의 필드명은 camelCase로 보내면 서버가 snake_case로 변환합니다. 목록 라우트를 직접 정의할 때도 같은 쿼리 키를 받아야 클라이언트와 호환됩니다.
 
+## 토큰 검증 옵션 (Python)
+
+`BaseCrudRouter`는 `Authorization: Bearer` JWT(HS256)를 검증합니다. 받아들일 토큰의 대상과 종류는 아래 키워드 전용 옵션으로 정합니다. 둘 다 기본값이 `None`이고, 넘기지 않으면 동작이 옵션이 생기기 전과 같습니다.
+
+| 옵션 | 효과 |
+|---|---|
+| `jwt_audience` | 이 라우터가 받는 대상. 토큰의 `aud`가 이 값이 아니면(목록이면 이 값을 포함하지 않으면) 401. `aud`가 없는 토큰은 통과 |
+| `jwt_accepted_token_type` | 토큰에 `token_type` claim이 있고 값이 이것과 다르면 401(`null` 포함). claim이 없는 토큰은 통과 |
+
+```python
+router = BaseCrudRouter(
+    ...,
+    jwt_secret_key=settings.jwt_secret,
+    jwt_audience="https://api.example.com",
+    jwt_accepted_token_type="access",
+)
+```
+
+- `jwt_audience`를 넘기지 않으면 `aud` claim이 있는 토큰은 모두 401입니다(python-jose 기본 동작).
+- `jwt_audience`만으로는 `aud`가 없는 토큰이 막히지 않습니다. 발급자가 `aud`를 점진적으로 붙이는 이행을 위한 동작입니다.
+- 빈 문자열이나 문자열이 아닌 값은 라우터를 만들 때 `ValueError`입니다.
+- 근거와 후보: [ADR-0002](docs/adr/ADR-0002-base-crud-router-accepted-token-audience-and-type.md)
+
 ## 주요 기능
 
 ### Python

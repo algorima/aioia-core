@@ -11,6 +11,7 @@ pip install aioia-core
 ## 포함 기능
 
 - **Database**: SQLAlchemy Base, BaseModel, BaseRepository (CRUD)
+- **FastAPI**: BaseCrudRouter (JWT 인증, 선택 옵션 `jwt_audience`·`jwt_accepted_token_type`으로 받아들일 토큰의 대상과 종류 지정)
 - **Errors**: 표준화된 에러 코드 및 응답
 - **Settings**: DatabaseSettings, OpenAIAPISettings, JWTSettings
 - **Testing**: 테스트 인프라 (fixtures, managers)
