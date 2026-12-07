@@ -2,6 +2,7 @@ import inspect
 import tempfile
 import time
 import unittest
+import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -658,6 +659,49 @@ def encode_claims(claims: dict[str, Any]) -> str:
     return jwt.encode(claims, SECRET, algorithm="HS256")
 
 
+def make_login_claims(kind: str, **overrides: Any) -> dict[str, Any]:
+    """Claims of a flask-jwt-extended 4.6.0 token as that library writes them.
+
+    It always keeps the token kind (``access`` or ``refresh``) in a claim named
+    ``type`` and writes no ``token_type`` and no ``aud`` unless it is configured
+    to. The eight keys below are the whole claim set the library writes by default.
+    """
+    now = int(time.time())
+    claims: dict[str, Any] = {
+        "csrf": str(uuid.uuid4()),
+        "exp": now + 600,
+        "fresh": False,
+        "iat": now,
+        "jti": str(uuid.uuid4()),
+        "nbf": now,
+        "sub": "admin_user",
+        "type": kind,
+    }
+    claims.update(overrides)
+    return claims
+
+
+def make_mcp_claims(token_type: str, **overrides: Any) -> dict[str, Any]:
+    """Claims of an OAuth authorization server token that names its audience.
+
+    It keeps the token kind in ``token_type`` and writes no ``type``.
+    """
+    now = int(time.time())
+    claims: dict[str, Any] = {
+        "sub": "admin_user",
+        "iss": "https://auth.example.test",
+        "aud": REST_AUDIENCE,
+        "iat": now,
+        "exp": now + 600,
+        "jti": str(uuid.uuid4()),
+        "client_id": "some-client",
+        "scopes": ["read", "write"],
+        "token_type": token_type,
+    }
+    claims.update(overrides)
+    return claims
+
+
 class JwtValidationTestCase(unittest.TestCase):
     """Base for tests that probe BaseCrudRouter's token validation with claims."""
 
@@ -905,6 +949,72 @@ class TestJwtAudienceAndTokenType(JwtValidationTestCase):
         claims = make_claims(aud=REST_AUDIENCE, token_type="access")
         del claims["sub"]
         self.assert_rejected(self.client, claims)
+
+
+class TestJwtLoginTokensWithoutTokenTypeOption(JwtValidationTestCase):
+    """Login-shaped tokens keep their kind in ``type``, which only an accepted
+    token type makes the router read.
+    """
+
+    def test_login_tokens_are_accepted_without_options(self):
+        """With no options, access and refresh login tokens both pass."""
+        client = self.build_client()
+        self.assert_accepted(client, make_login_claims("access"))
+        self.assert_accepted(client, make_login_claims("refresh"))
+
+    def test_login_tokens_are_accepted_with_audience_only(self):
+        """An audience does not make the router look at the type claim."""
+        client = self.build_client(jwt_audience=REST_AUDIENCE)
+        self.assert_accepted(client, make_login_claims("access"))
+        self.assert_accepted(client, make_login_claims("refresh"))
+
+    def test_type_claim_is_not_read_without_accepted_token_type(self):
+        """Whatever the type claim holds, it is ignored while the option is unset."""
+        client = self.build_client(jwt_audience=REST_AUDIENCE)
+        for kind in ("access", "refresh", "anything", None, 1, ["access"]):
+            with self.subTest(type=kind):
+                self.assert_accepted(client, make_login_claims("access", type=kind))
+
+
+class TestJwtMcpShapedTokens(JwtValidationTestCase):
+    """Tokens from an authorization server that names the audience and keeps the
+    kind in ``token_type``.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.client = self.build_client(
+            jwt_audience=REST_AUDIENCE, jwt_accepted_token_type="access"
+        )
+
+    def test_access_token_for_this_audience_is_accepted(self):
+        """The full claim set of an access token for this router passes."""
+        self.assert_accepted(self.client, make_mcp_claims("access"))
+
+    def test_refresh_token_for_this_audience_is_rejected(self):
+        """A refresh token for this router is rejected."""
+        self.assert_rejected(self.client, make_mcp_claims("refresh"))
+
+    def test_access_token_for_other_audience_is_rejected(self):
+        """An access token for another audience is rejected."""
+        self.assert_rejected(self.client, make_mcp_claims("access", aud=OTHER_AUDIENCE))
+
+    def test_token_type_applies_without_aud(self):
+        """The token type check does not depend on the token naming an audience."""
+        for token_type, accepted in (("access", True), ("refresh", False)):
+            claims = make_mcp_claims(token_type)
+            del claims["aud"]
+            with self.subTest(token_type=token_type):
+                if accepted:
+                    self.assert_accepted(self.client, claims)
+                else:
+                    self.assert_rejected(self.client, claims)
+
+    def test_tokens_with_aud_are_rejected_without_options(self):
+        """With no options, python-jose rejects the token because it carries aud."""
+        client = self.build_client()
+        self.assert_rejected(client, make_mcp_claims("access"))
+        self.assert_rejected(client, make_mcp_claims("refresh"))
 
 
 class TestJwtOptionStartupValidation(JwtValidationTestCase):
