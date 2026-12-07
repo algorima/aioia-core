@@ -41,21 +41,21 @@ security = HTTPBearer()
 optional_security = HTTPBearer(auto_error=False)
 
 # Names of the claims that tell access tokens apart from other token kinds (for
-# example refresh tokens). Issuers disagree on the name: ``type`` is what
-# flask-jwt-extended writes and ``token_type`` is what OAuth authorization servers
-# commonly write. See BaseCrudRouter's ``jwt_accepted_token_type``.
+# example refresh tokens). Issuers disagree on the name: flask-jwt-extended writes
+# ``type`` and other issuers write ``token_type``. See BaseCrudRouter's
+# ``jwt_accepted_token_type``.
 TOKEN_TYPE_CLAIMS = ("type", "token_type")
 
 
 def _validate_jwt_option(name: str, value: str | None) -> None:
     """Reject a JWT option value that cannot be what the caller meant.
 
-    An empty string is almost always an unset setting. As an audience python-jose
-    takes it literally: every token with a real ``aud`` gets 401, as when no
-    audience is set, and only a token whose ``aud`` is the empty string passes.
-    As an accepted token type it makes every token that carries a kind claim fail.
-    A list is not a string, so python-jose raises on every request and each one
-    ends in 401.
+    An empty string is almost always an unset setting, and it does not switch the
+    check off. As an audience python-jose compares it literally: a token with a
+    real ``aud`` gets 401, as when no audience is set, and only a token with no
+    ``aud`` or an empty one passes. As an accepted token type it rejects every
+    token whose kind claim is not empty. A list is not a string: python-jose
+    raises on every request as an audience, and as a token type nothing equals it.
     """
     if value is None:
         return
@@ -153,12 +153,12 @@ class BaseCrudRouter(
                 rejects every token that carries an ``aud`` claim.
             jwt_accepted_token_type: The only value this router accepts in the
                 claims that name a token's kind: ``type`` (written by
-                flask-jwt-extended) and ``token_type`` (written by OAuth
-                authorization servers). A token that carries either claim with any
-                other value, null included, is rejected, so a token that carries
-                both needs the accepted value in both. A token that carries
-                neither claim is still accepted. None (default) does not look at
-                either claim.
+                flask-jwt-extended) and ``token_type`` (written by other issuers).
+                A token that carries either claim with any other value, null
+                included, is rejected, so a token that carries both needs the
+                accepted value in both. A token that carries neither claim is
+                still accepted. Any other claim name is not read. None (default)
+                does not look at either claim.
         """
         # Handle backwards compatibility
         if manager_factory is not None and repository_factory is None:
