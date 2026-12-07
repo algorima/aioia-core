@@ -84,7 +84,7 @@ const { data, total } = await repo.getList({
 
 ## 토큰 검증 옵션 (Python)
 
-`BaseCrudRouter`는 `Authorization: Bearer` JWT(HS256)를 검증합니다. 받아들일 토큰의 대상과 종류는 아래 키워드 전용 옵션으로 정합니다. 둘 다 기본값이 `None`이고, 넘기지 않으면 동작이 옵션이 생기기 전과 같습니다.
+`BaseCrudRouter`는 `Authorization: Bearer` JWT(HS256)를 검증합니다. 받아들일 토큰의 대상과 종류는 아래 키워드 전용 옵션으로 정합니다. 둘 다 기본값이 `None`이고, 넘기지 않으면 서명·만료·`sub`만 검사합니다.
 
 | 옵션 | 효과 |
 |---|---|
@@ -102,6 +102,7 @@ router = BaseCrudRouter(
 
 - `jwt_audience`를 넘기지 않으면 `aud` claim이 있는 토큰은 모두 401입니다(python-jose 기본 동작).
 - `jwt_audience`만으로는 `aud`가 없는 토큰이 막히지 않습니다. 발급자가 `aud`를 점진적으로 붙이는 이행을 위한 동작입니다.
+- `jwt_accepted_token_type`은 `token_type` claim만 봅니다. 토큰 종류를 다른 이름의 claim에 담는 발급자(예: flask-jwt-extended의 `type`)의 토큰은 이 옵션으로 가려지지 않습니다.
 - 빈 문자열이나 문자열이 아닌 값은 라우터를 만들 때 `ValueError`입니다.
 - 근거와 후보: [ADR-0002](docs/adr/ADR-0002-base-crud-router-accepted-token-audience-and-type.md)
 

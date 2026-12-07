@@ -717,10 +717,10 @@ class JwtValidationTestCase(unittest.TestCase):
 
 
 class TestJwtValidationDefaults(JwtValidationTestCase):
-    """With no JWT options passed, validation behaves as it did before they existed.
+    """With no JWT options passed, only signature, expiry and sub are checked.
 
-    These tests pin the behaviour existing consumers depend on. They must pass
-    unchanged both before and after the options were added.
+    A token that carries aud is rejected by python-jose, and token_type is not
+    read. These tests pin the behaviour existing consumers depend on.
     """
 
     def test_token_with_aud_claim_is_rejected(self):
