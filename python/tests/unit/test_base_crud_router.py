@@ -860,7 +860,10 @@ class TestJwtAudience(JwtValidationTestCase):
 
 
 class TestJwtAcceptedTokenType(JwtValidationTestCase):
-    """jwt_accepted_token_type: the only token_type value this router accepts."""
+    """jwt_accepted_token_type with the ``token_type`` claim.
+
+    The ``type`` claim is covered by TestJwtAcceptedTokenTypeBothClaims.
+    """
 
     def setUp(self):
         super().setUp()
@@ -875,7 +878,7 @@ class TestJwtAcceptedTokenType(JwtValidationTestCase):
         self.assert_rejected(self.client, make_claims(token_type="refresh"))
 
     def test_token_without_token_type_is_accepted(self):
-        """Tokens that carry no token_type (for example app login tokens) are accepted."""
+        """Tokens that carry no claim naming their kind are accepted."""
         self.assert_accepted(self.client, make_claims())
 
     def test_null_token_type_is_rejected(self):
@@ -917,7 +920,7 @@ class TestJwtAudienceAndTokenType(JwtValidationTestCase):
         )
 
     def test_login_token_without_aud_and_token_type_is_accepted(self):
-        """Tokens from issuers that predate both claims keep working."""
+        """Tokens that carry no aud and no claim naming their kind keep working."""
         self.assert_accepted(self.client, make_claims())
 
     def test_access_token_for_this_audience_is_accepted(self):
@@ -947,6 +950,110 @@ class TestJwtAudienceAndTokenType(JwtValidationTestCase):
     def test_token_without_sub_is_rejected(self):
         """Missing sub is still an invalid token when both options are configured."""
         claims = make_claims(aud=REST_AUDIENCE, token_type="access")
+        del claims["sub"]
+        self.assert_rejected(self.client, claims)
+
+
+class TestJwtAcceptedTokenTypeBothClaims(JwtValidationTestCase):
+    """jwt_accepted_token_type reads both ``type`` and ``token_type``.
+
+    Every claim of the two that is present must equal the accepted value.
+    A token that carries neither is accepted.
+    """
+
+    KIND_CLAIMS = ("type", "token_type")
+
+    def setUp(self):
+        super().setUp()
+        self.client = self.build_client(jwt_accepted_token_type="access")
+
+    def test_login_access_token_is_accepted(self):
+        """A login token whose type is access passes."""
+        self.assert_accepted(self.client, make_login_claims("access"))
+
+    def test_login_refresh_token_is_rejected(self):
+        """A login token whose type is refresh is rejected, though it has no aud."""
+        self.assert_rejected(self.client, make_login_claims("refresh"))
+
+    def test_each_claim_alone_must_equal_the_accepted_value(self):
+        """Either claim names the kind on its own, and only the accepted value passes."""
+        for claim in self.KIND_CLAIMS:
+            with self.subTest(claim=claim, value="access"):
+                self.assert_accepted(self.client, make_claims(**{claim: "access"}))
+            with self.subTest(claim=claim, value="refresh"):
+                self.assert_rejected(self.client, make_claims(**{claim: "refresh"}))
+
+    def test_null_and_non_string_values_are_rejected_in_either_claim(self):
+        """A claim that is present with null or a non-string value is rejected."""
+        for claim in self.KIND_CLAIMS:
+            for value in (None, 1, 0, True, False, ["access"], {"kind": "access"}, ""):
+                with self.subTest(claim=claim, value=value):
+                    self.assert_rejected(self.client, make_claims(**{claim: value}))
+
+    def test_comparison_is_exact_in_either_claim(self):
+        """The comparison is case-sensitive and does not trim, for both claims."""
+        for claim in self.KIND_CLAIMS:
+            for value in ("Access", "ACCESS", "access ", " access"):
+                with self.subTest(claim=claim, value=value):
+                    self.assert_rejected(self.client, make_claims(**{claim: value}))
+
+    def test_both_claims_must_equal_the_accepted_value(self):
+        """With both claims present, one that is not access is enough to reject."""
+        self.assert_accepted(
+            self.client, make_claims(type="access", token_type="access")
+        )
+        self.assert_rejected(
+            self.client, make_claims(type="access", token_type="refresh")
+        )
+        self.assert_rejected(
+            self.client, make_claims(type="refresh", token_type="access")
+        )
+        self.assert_rejected(
+            self.client, make_claims(type="refresh", token_type="refresh")
+        )
+
+    def test_a_valid_claim_does_not_excuse_a_null_or_non_string_one(self):
+        """The other claim being access does not rescue a null or non-string claim."""
+        for value in (None, 1, ["access"]):
+            with self.subTest(value=value):
+                self.assert_rejected(
+                    self.client, make_claims(type="access", token_type=value)
+                )
+                self.assert_rejected(
+                    self.client, make_claims(type=value, token_type="access")
+                )
+
+    def test_token_without_either_claim_is_accepted(self):
+        """A token that names no kind at all passes."""
+        self.assert_accepted(self.client, make_claims())
+
+    def test_other_claim_names_are_not_read(self):
+        """Only these two claim names say what a token is; others are ignored."""
+        for claim in ("token_kind", "typ", "kind", "Type"):
+            with self.subTest(claim=claim):
+                self.assert_accepted(self.client, make_claims(**{claim: "refresh"}))
+
+    def test_the_accepted_value_is_whatever_the_option_says(self):
+        """The option is not tied to access: a router may accept only refresh."""
+        client = self.build_client(jwt_accepted_token_type="refresh")
+        self.assert_accepted(client, make_login_claims("refresh"))
+        self.assert_rejected(client, make_login_claims("access"))
+        self.assert_rejected(client, make_claims(token_type="access"))
+
+    def test_login_tokens_follow_the_audience_option_too(self):
+        """With both options, a login token is also held to the audience when it has one."""
+        client = self.build_client(
+            jwt_audience=REST_AUDIENCE, jwt_accepted_token_type="access"
+        )
+        self.assert_accepted(client, make_login_claims("access"))
+        self.assert_accepted(client, make_login_claims("access", aud=REST_AUDIENCE))
+        self.assert_rejected(client, make_login_claims("refresh"))
+        self.assert_rejected(client, make_login_claims("refresh", aud=REST_AUDIENCE))
+        self.assert_rejected(client, make_login_claims("access", aud=OTHER_AUDIENCE))
+
+    def test_token_without_sub_is_rejected(self):
+        """Missing sub is still an invalid token for a login-shaped access token."""
+        claims = make_login_claims("access")
         del claims["sub"]
         self.assert_rejected(self.client, claims)
 
@@ -1035,7 +1142,7 @@ class TestJwtOptionStartupValidation(JwtValidationTestCase):
         self.assertEqual(router.jwt_accepted_token_type, "access")
 
     def test_empty_audience_raises_error(self):
-        """An empty audience (for example an unset setting) must not silently disable the check."""
+        """An empty audience (for example an unset setting) is refused at startup."""
         with self.assertRaises(ValueError) as context:
             self.build_router(jwt_audience="")
         self.assertIn("jwt_audience", str(context.exception))
@@ -1047,9 +1154,15 @@ class TestJwtOptionStartupValidation(JwtValidationTestCase):
         self.assertIn("jwt_audience", str(context.exception))
 
     def test_empty_accepted_token_type_raises_error(self):
-        """An empty token type must not silently disable the check."""
+        """An empty token type (for example an unset setting) is refused at startup."""
         with self.assertRaises(ValueError) as context:
             self.build_router(jwt_accepted_token_type="")
+        self.assertIn("jwt_accepted_token_type", str(context.exception))
+
+    def test_non_string_accepted_token_type_raises_error(self):
+        """A list of token types is refused at startup, not turned into a rule."""
+        with self.assertRaises(ValueError) as context:
+            self.build_router(jwt_accepted_token_type=["access", "refresh"])
         self.assertIn("jwt_accepted_token_type", str(context.exception))
 
     def positional_arguments(self) -> list[Any]:

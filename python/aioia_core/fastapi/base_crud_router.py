@@ -40,16 +40,22 @@ FactoryRepositoryType = TypeVar(
 security = HTTPBearer()
 optional_security = HTTPBearer(auto_error=False)
 
-# Name of the claim that tells access tokens apart from other token kinds
-# (for example refresh tokens). See BaseCrudRouter's ``jwt_accepted_token_type``.
-TOKEN_TYPE_CLAIM = "token_type"
+# Names of the claims that tell access tokens apart from other token kinds (for
+# example refresh tokens). Issuers disagree on the name: ``type`` is what
+# flask-jwt-extended writes and ``token_type`` is what OAuth authorization servers
+# commonly write. See BaseCrudRouter's ``jwt_accepted_token_type``.
+TOKEN_TYPE_CLAIMS = ("type", "token_type")
 
 
 def _validate_jwt_option(name: str, value: str | None) -> None:
-    """Reject a JWT option that would silently turn its check off or break it.
+    """Reject a JWT option value that cannot be what the caller meant.
 
-    An empty string usually means an unset setting, and python-jose takes a single
-    string as the audience, so a list would make every request fail with 401.
+    An empty string is almost always an unset setting. As an audience python-jose
+    takes it literally: every token with a real ``aud`` gets 401, as when no
+    audience is set, and only a token whose ``aud`` is the empty string passes.
+    As an accepted token type it makes every token that carries a kind claim fail.
+    A list is not a string, so python-jose raises on every request and each one
+    ends in 401.
     """
     if value is None:
         return
@@ -145,10 +151,14 @@ class BaseCrudRouter(
                 ``aud`` claim is still accepted, so issuers can add ``aud``
                 gradually. None (default) expects no audience, so python-jose
                 rejects every token that carries an ``aud`` claim.
-            jwt_accepted_token_type: The only ``token_type`` claim value this
-                router accepts. A token that carries a ``token_type`` claim with
-                any other value is rejected. A token with no ``token_type`` claim
-                is still accepted. None (default) does not look at the claim.
+            jwt_accepted_token_type: The only value this router accepts in the
+                claims that name a token's kind: ``type`` (written by
+                flask-jwt-extended) and ``token_type`` (written by OAuth
+                authorization servers). A token that carries either claim with any
+                other value, null included, is rejected, so a token that carries
+                both needs the accepted value in both. A token that carries
+                neither claim is still accepted. None (default) does not look at
+                either claim.
         """
         # Handle backwards compatibility
         if manager_factory is not None and repository_factory is None:
@@ -229,12 +239,13 @@ class BaseCrudRouter(
                     algorithms=["HS256"],
                     audience=self.jwt_audience,
                 )
-                if (
-                    self.jwt_accepted_token_type is not None
-                    and TOKEN_TYPE_CLAIM in payload
-                    and payload[TOKEN_TYPE_CLAIM] != self.jwt_accepted_token_type
-                ):
-                    raise JWTError(f"Unexpected '{TOKEN_TYPE_CLAIM}' claim in token")
+                if self.jwt_accepted_token_type is not None:
+                    for claim in TOKEN_TYPE_CLAIMS:
+                        if (
+                            claim in payload
+                            and payload[claim] != self.jwt_accepted_token_type
+                        ):
+                            raise JWTError(f"Unexpected '{claim}' claim in token")
                 user_id: str | None = payload.get("sub")
                 if user_id is None:
                     raise JWTError("No 'sub' claim in token")
