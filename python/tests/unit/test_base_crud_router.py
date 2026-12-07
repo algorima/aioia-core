@@ -1,13 +1,16 @@
 import tempfile
+import time
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from jose import jwt
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
 
 from aioia_core.auth import UserInfo, UserRole
 from aioia_core.errors import FORBIDDEN, INVALID_TOKEN
@@ -636,6 +639,126 @@ class TestStartupValidation(unittest.TestCase):
         self.assertIsNotNone(router)
         self.assertEqual(router.user_info_provider, self.user_info_provider)
         self.assertEqual(router.jwt_secret_key, SECRET)
+
+
+REST_AUDIENCE = "https://api.example.test"
+OTHER_AUDIENCE = "https://other.example.test"
+
+
+def make_claims(**overrides: Any) -> dict[str, Any]:
+    """Claims of a valid token for a known admin user, with overrides applied."""
+    claims: dict[str, Any] = {"sub": "admin_user", "exp": int(time.time()) + 600}
+    claims.update(overrides)
+    return claims
+
+
+def encode_claims(claims: dict[str, Any]) -> str:
+    """Sign claims the same way the token issuers do (HS256)."""
+    return jwt.encode(claims, SECRET, algorithm="HS256")
+
+
+class JwtValidationTestCase(unittest.TestCase):
+    """Base for tests that probe BaseCrudRouter's token validation with claims."""
+
+    def setUp(self):
+        """Set up an in-memory DB shared by every connection of the test."""
+        self.engine = create_engine(
+            "sqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        Base.metadata.create_all(self.engine)
+        self.addCleanup(self.engine.dispose)
+        self.session_factory = sessionmaker(bind=self.engine)
+
+    def build_router(self, **jwt_options: Any) -> BaseCrudRouter:
+        """Build a router; jwt_options are passed through to BaseCrudRouter."""
+        return BaseCrudRouter[TestModel, TestCreate, TestUpdate, TestRepository](
+            model_class=TestModel,
+            create_schema=TestCreate,
+            update_schema=TestUpdate,
+            db_session_factory=self.session_factory,
+            repository_factory=TestRepositoryFactory(
+                repository_class=TestRepository,
+                db_session_factory=self.session_factory,
+            ),
+            user_info_provider=MockUserInfoProvider(),
+            jwt_secret_key=SECRET,
+            resource_name="test-items",
+            tags=["TestItems"],
+            **jwt_options,
+        )
+
+    def build_client(self, **jwt_options: Any) -> TestClient:
+        """Build an app that serves the router's admin-only list endpoint."""
+        app = FastAPI()
+        app.include_router(self.build_router(**jwt_options).get_router())
+        return TestClient(app)
+
+    def request_with_claims(self, client: TestClient, claims: dict[str, Any]) -> Any:
+        """Call an authenticated endpoint with a token carrying the claims."""
+        return client.get(
+            "/test-items",
+            headers={"Authorization": f"Bearer {encode_claims(claims)}"},
+        )
+
+    def assert_accepted(self, client: TestClient, claims: dict[str, Any]) -> None:
+        """The token passes validation and the admin endpoint answers 200."""
+        resp = self.request_with_claims(client, claims)
+        self.assertEqual(resp.status_code, 200, f"claims={claims} body={resp.text}")
+
+    def assert_rejected(self, client: TestClient, claims: dict[str, Any]) -> None:
+        """The token fails validation with the standard 401 INVALID_TOKEN error."""
+        resp = self.request_with_claims(client, claims)
+        self.assertEqual(resp.status_code, 401, f"claims={claims} body={resp.text}")
+        self.assertEqual(resp.json()["detail"]["code"], INVALID_TOKEN)
+        self.assertEqual(resp.headers["WWW-Authenticate"], "Bearer")
+
+
+class TestJwtValidationDefaults(JwtValidationTestCase):
+    """With no JWT options passed, validation behaves as it did before they existed.
+
+    These tests pin the behaviour existing consumers depend on. They must pass
+    unchanged both before and after the options were added.
+    """
+
+    def test_token_with_aud_claim_is_rejected(self):
+        """python-jose rejects any aud when no audience is expected."""
+        client = self.build_client()
+        self.assert_rejected(client, make_claims(aud=REST_AUDIENCE))
+        self.assert_rejected(client, make_claims(aud=[REST_AUDIENCE, OTHER_AUDIENCE]))
+
+    def test_token_without_aud_claim_is_accepted(self):
+        """Tokens without aud (for example app login tokens) are accepted."""
+        self.assert_accepted(self.build_client(), make_claims())
+
+    def test_token_type_claim_is_not_checked(self):
+        """Without an accepted token type, token_type is ignored, whatever it says."""
+        client = self.build_client()
+        for token_type in ("access", "refresh", "anything", None):
+            with self.subTest(token_type=token_type):
+                self.assert_accepted(client, make_claims(token_type=token_type))
+
+    def test_token_without_sub_is_rejected(self):
+        """A validly signed token with no sub claim is an invalid token."""
+        claims = make_claims()
+        del claims["sub"]
+        self.assert_rejected(self.build_client(), claims)
+
+    def test_expired_token_is_rejected(self):
+        """An expired token is an invalid token."""
+        self.assert_rejected(
+            self.build_client(), make_claims(exp=int(time.time()) - 60)
+        )
+
+    def test_token_signed_with_another_key_is_rejected(self):
+        """A token signed with a different secret is an invalid token."""
+        forged = jwt.encode(make_claims(), "another-secret", algorithm="HS256")
+        resp = self.build_client().get(
+            "/test-items", headers={"Authorization": f"Bearer {forged}"}
+        )
+        self.assertEqual(resp.status_code, 401)
+        self.assertEqual(resp.json()["detail"]["code"], INVALID_TOKEN)
 
 
 if __name__ == "__main__":
