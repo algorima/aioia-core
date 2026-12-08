@@ -25,7 +25,35 @@ CreateSchemaType = TypeVar("CreateSchemaType", bound=PydanticBaseModel)
 UpdateSchemaType = TypeVar("UpdateSchemaType", bound=PydanticBaseModel)
 
 
+class SessionRepository:  # pylint: disable=too-few-public-methods
+    """
+    Base for repositories that write through one SQLAlchemy session.
+
+    Every write method ends with ``_commit_or_flush()``. With ``autocommit=True``
+    (the default) each write commits on its own. With ``autocommit=False`` writes
+    are only flushed and the caller ends the transaction through a
+    ``aioia_core.types.UnitOfWork`` (for example the same session).
+
+    Args:
+        db_session: SQLAlchemy session.
+        autocommit: Whether write methods commit. Pass False when the caller owns
+            the transaction.
+    """
+
+    def __init__(self, db_session: Session, *, autocommit: bool = True):
+        self.db_session = db_session
+        self.autocommit = autocommit
+
+    def _commit_or_flush(self) -> None:
+        """Commit when this repository owns the transaction; flush otherwise."""
+        if self.autocommit:
+            self.db_session.commit()
+        else:
+            self.db_session.flush()
+
+
 class BaseRepository(
+    SessionRepository,
     ABC,
     Generic[ModelType, DBModelType, CreateSchemaType, UpdateSchemaType],
 ):
@@ -38,6 +66,8 @@ class BaseRepository(
         convert_to_model: Function to convert DB model to Pydantic model.
         convert_to_db_model: Function to convert Pydantic model to DB model data dict.
         default_load_options: Default SQLAlchemy loader options to apply to queries.
+        autocommit: Whether ``create``/``update``/``delete`` commit. Pass False when
+            the caller owns the transaction (see ``SessionRepository``).
     """
 
     def __init__(
@@ -47,8 +77,10 @@ class BaseRepository(
         convert_to_model: Callable[[DBModelType], ModelType],
         convert_to_db_model: Callable[[CreateSchemaType], dict],
         default_load_options: list[Any] | None = None,
+        *,
+        autocommit: bool = True,
     ):
-        self.db_session = db_session
+        super().__init__(db_session, autocommit=autocommit)
         self.db_model = db_model
         self.convert_to_model = convert_to_model
         self.convert_to_db_model = convert_to_db_model
@@ -213,7 +245,7 @@ class BaseRepository(
 
         db_item = self.db_model(**create_data)
         self.db_session.add(db_item)
-        self.db_session.commit()
+        self._commit_or_flush()
         self.db_session.refresh(db_item)
         return self.convert_to_model(db_item)
 
@@ -235,7 +267,7 @@ class BaseRepository(
         if hasattr(db_item, "updated_at"):
             db_item.updated_at = datetime.now(timezone.utc)
 
-        self.db_session.commit()
+        self._commit_or_flush()
         self.db_session.refresh(db_item)
         return self.convert_to_model(db_item)
 
@@ -261,5 +293,5 @@ class BaseRepository(
             return False
 
         self.db_session.delete(db_item)
-        self.db_session.commit()
+        self._commit_or_flush()
         return True
