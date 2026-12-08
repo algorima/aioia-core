@@ -19,7 +19,7 @@ supersedes: []
 
 | 발급자 | `aud` | 종류 claim | 담는 claim |
 |---|---|---|---|
-| 앱 로그인 (flask-jwt-extended 4.6.0) | 없음 | `type` (`access`/`refresh`) | `csrf`, `exp`, `fresh`, `iat`, `jti`, `nbf`, `sub`, `type` |
+| 앱 로그인 (flask-jwt-extended 4.6.0) | 없음 | `type` (`access`/`refresh`) | `csrf`, `exp`, `fresh`, `iat`, `jti`, `nbf`, `sub`, `type` (라이브러리가 기본으로 쓰는 claim. buppy는 액세스 토큰에 `additional_claims`로 `roles`를 더하지만 이 검사는 읽지 않는다) |
 | 인가 서버 | 있음 | `token_type` (`access`/`refresh`) | `sub`, `iss`, `aud`, `iat`, `exp`, `jti`, `client_id`, `scopes`, `token_type` |
 
 flask-jwt-extended 4.6.0은 종류를 항상 `type`에 쓰고 이 이름을 바꾸는 설정 키가 없다(`tokens.py`의 `_encode_jwt`, `config.py`에서 확인). 두 토큰이 같은 REST 라우터에 오므로, 라우터가 (1) 자기 대상을 가리키는 토큰과 `aud`가 없는 토큰을 함께 받고, (2) 대상이 다른 토큰과 액세스 토큰이 아닌 토큰을 거부해야 한다. (2)를 위해 한쪽 이름의 claim만 요구하면 다른 발급자의 토큰이 모두 막히고, 한쪽 이름만 읽으면 다른 발급자의 리프레시 토큰이 통과한다.
