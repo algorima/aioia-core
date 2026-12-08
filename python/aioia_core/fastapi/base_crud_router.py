@@ -40,6 +40,38 @@ FactoryRepositoryType = TypeVar(
 security = HTTPBearer()
 optional_security = HTTPBearer(auto_error=False)
 
+# Names of the claims that tell access tokens apart from other token kinds (for
+# example refresh tokens). Issuers disagree on the name: flask-jwt-extended writes
+# ``type`` and a consumer's own authorization server writes ``token_type``. See
+# BaseCrudRouter's ``jwt_accepted_token_type``.
+TOKEN_TYPE_CLAIMS = ("type", "token_type")
+
+
+def _validate_jwt_option(name: str, value: str | None) -> None:
+    """Reject a JWT option value that cannot be what the caller meant.
+
+    An empty string is almost always an unset setting, and it does not switch the
+    check off. If it were accepted:
+
+    - As an audience, python-jose would compare ``""`` like any other value. A
+      token with no ``aud``, with ``aud`` equal to ``""`` or with a list of
+      strings that contains ``""`` would pass. Every other token that carries
+      ``aud`` would get 401, a ``[]`` or a malformed ``aud`` included. Compared
+      with no audience, the only difference is for ``aud`` equal to ``""`` and
+      for the lists of strings that contain it, which pass instead of getting 401.
+    - As an accepted token type, a token with a ``type`` or ``token_type`` claim
+      whose value is not ``""`` would get 401. A token with no such claim passes.
+
+    A list is not a string either. As an audience python-jose would raise on
+    every request, tokens without ``aud`` included. As an accepted token type,
+    a kind claim that is not an equal list would get 401, because the claim is
+    compared with ``!=``, and a token with no kind claim passes.
+    """
+    if value is None:
+        return
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"{name} must be a non-empty string when provided.")
+
 
 class PaginatedResponse(BaseModel, Generic[ModelType]):
     """Generic paginated response model"""
@@ -106,6 +138,9 @@ class BaseCrudRouter(
         tags: Sequence[str],
         repository_factory=None,
         manager_factory=None,  # Deprecated
+        *,
+        jwt_audience: str | None = None,
+        jwt_accepted_token_type: str | None = None,
     ):
         """
         Initialize the CRUD router with concrete schema types and admin authentication.
@@ -121,6 +156,20 @@ class BaseCrudRouter(
             resource_name: Name of the resource (for URLs and error messages)
             tags: OpenAPI tags for the endpoints
             manager_factory: (Deprecated) Use repository_factory instead
+            jwt_audience: The one audience this router accepts. A token whose
+                ``aud`` claim does not include it is rejected. A token with no
+                ``aud`` claim is still accepted, so issuers can add ``aud``
+                gradually. None (default) expects no audience, so python-jose
+                rejects every token that carries an ``aud`` claim.
+            jwt_accepted_token_type: The only value this router accepts in the
+                claims that name a token's kind: ``type`` (written by
+                flask-jwt-extended) and ``token_type`` (written by a consumer's
+                own authorization server).
+                A token that carries either claim with any other value, null
+                included, is rejected, so a token that carries both needs the
+                accepted value in both. A token that carries neither claim is
+                still accepted. Any other claim name is not read. None (default)
+                does not look at either claim.
         """
         # Handle backwards compatibility
         if manager_factory is not None and repository_factory is None:
@@ -145,6 +194,9 @@ class BaseCrudRouter(
                 "JWT authentication cannot work without a way to look up user information."
             )
 
+        _validate_jwt_option("jwt_audience", jwt_audience)
+        _validate_jwt_option("jwt_accepted_token_type", jwt_accepted_token_type)
+
         self.model_class = model_class
         self.create_schema = create_schema
         self.update_schema = update_schema
@@ -152,6 +204,8 @@ class BaseCrudRouter(
         self.repository_factory = repository_factory
         self.user_info_provider = user_info_provider
         self.jwt_secret_key = jwt_secret_key
+        self.jwt_audience = jwt_audience
+        self.jwt_accepted_token_type = jwt_accepted_token_type
         self.resource_name = resource_name
         self.router = APIRouter(tags=list(tags))
 
@@ -191,8 +245,18 @@ class BaseCrudRouter(
 
             try:
                 payload = jwt.decode(
-                    credentials.credentials, self.jwt_secret_key, algorithms=["HS256"]
+                    credentials.credentials,
+                    self.jwt_secret_key,
+                    algorithms=["HS256"],
+                    audience=self.jwt_audience,
                 )
+                if self.jwt_accepted_token_type is not None:
+                    for claim in TOKEN_TYPE_CLAIMS:
+                        if (
+                            claim in payload
+                            and payload[claim] != self.jwt_accepted_token_type
+                        ):
+                            raise JWTError(f"Unexpected '{claim}' claim in token")
                 user_id: str | None = payload.get("sub")
                 if user_id is None:
                     raise JWTError("No 'sub' claim in token")
