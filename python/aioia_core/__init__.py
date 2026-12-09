@@ -26,7 +26,7 @@ from aioia_core.errors import (
 )
 from aioia_core.factories.base_repository_factory import BaseRepositoryFactory
 from aioia_core.models import Base, BaseModel
-from aioia_core.repositories import BaseRepository, SessionRepository
+from aioia_core.repositories import BaseRepository, BaseSessionRepository
 from aioia_core.settings import DatabaseSettings, JWTSettings, OpenAIAPISettings
 from aioia_core.types import (
     ConditionalFilter,
@@ -49,7 +49,7 @@ __all__ = [
     "BaseRepositoryFactory",
     "CrudRepositoryProtocol",
     "DatabaseRepositoryProtocol",
-    "SessionRepository",
+    "BaseSessionRepository",
     "UnitOfWork",
     # Database - Deprecated aliases (backwards compatibility, via __getattr__)
     "BaseManager",  # pylint: disable=undefined-all-variable

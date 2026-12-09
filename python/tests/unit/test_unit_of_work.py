@@ -9,7 +9,7 @@ from sqlalchemy import String
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from aioia_core.models import BaseModel as DBBaseModel
-from aioia_core.repositories import BaseRepository, SessionRepository
+from aioia_core.repositories import BaseRepository, BaseSessionRepository
 from aioia_core.testing import DatabaseTestCase
 from aioia_core.types import UnitOfWork
 
@@ -45,8 +45,8 @@ def convert_model_to_db_model(model: NoteModel) -> dict[str, Any]:
     return {"title": model.title, "content": model.content}
 
 
-class _NoteRepository(SessionRepository):
-    """BaseRepository를 쓰지 않는 저장소가 SessionRepository를 직접 상속하는 예"""
+class _NoteRepository(BaseSessionRepository):
+    """BaseRepository를 쓰지 않는 저장소가 BaseSessionRepository를 직접 상속하는 예"""
 
     def add_note(self, title: str) -> str:
         item = DBTestModel(id=str(uuid4()), title=title, content="본문")
@@ -78,8 +78,8 @@ class TestUnitOfWorkProtocol(DatabaseTestCase):
         self.assertIsNone(self.session.get(DBTestModel, note_id))
 
 
-class TestSessionRepository(DatabaseTestCase):
-    """SessionRepository의 autocommit 동작"""
+class TestBaseSessionRepository(DatabaseTestCase):
+    """BaseSessionRepository의 autocommit 동작"""
 
     def test_autocommit_defaults_to_true(self):
         repository = _NoteRepository(self.session)

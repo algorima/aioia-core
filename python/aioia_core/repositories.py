@@ -25,7 +25,7 @@ CreateSchemaType = TypeVar("CreateSchemaType", bound=PydanticBaseModel)
 UpdateSchemaType = TypeVar("UpdateSchemaType", bound=PydanticBaseModel)
 
 
-class SessionRepository:  # pylint: disable=too-few-public-methods
+class BaseSessionRepository:  # pylint: disable=too-few-public-methods
     """
     Base for repositories that write through one SQLAlchemy session.
 
@@ -53,7 +53,7 @@ class SessionRepository:  # pylint: disable=too-few-public-methods
 
 
 class BaseRepository(
-    SessionRepository,
+    BaseSessionRepository,
     ABC,
     Generic[ModelType, DBModelType, CreateSchemaType, UpdateSchemaType],
 ):
@@ -67,7 +67,7 @@ class BaseRepository(
         convert_to_db_model: Function to convert Pydantic model to DB model data dict.
         default_load_options: Default SQLAlchemy loader options to apply to queries.
         autocommit: Whether ``create``/``update``/``delete`` commit. Pass False when
-            the caller owns the transaction (see ``SessionRepository``).
+            the caller owns the transaction (see ``BaseSessionRepository``).
     """
 
     def __init__(
