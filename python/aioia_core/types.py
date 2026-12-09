@@ -204,6 +204,22 @@ class DatabaseRepositoryProtocol(
 RepositoryType = TypeVar("RepositoryType", bound=CrudRepositoryProtocol)
 
 
+class UnitOfWork(Protocol):
+    """
+    Transaction boundary owned by the caller (e.g. a use case), not by repositories.
+
+    Repositories created with ``autocommit=False`` only flush their writes; the caller
+    ends the transaction with ``commit()`` or ``rollback()``. A SQLAlchemy ``Session``
+    satisfies this protocol as is.
+    """
+
+    def commit(self) -> None:
+        """Commit every write made since the transaction began."""
+
+    def rollback(self) -> None:
+        """Discard every write made since the transaction began."""
+
+
 # Deprecated aliases for backwards compatibility
 CrudManagerProtocol = CrudRepositoryProtocol
 DatabaseManagerProtocol = DatabaseRepositoryProtocol
