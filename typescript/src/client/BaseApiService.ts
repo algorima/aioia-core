@@ -186,10 +186,17 @@ export abstract class BaseApiService {
       try {
         return JSON.parse(text) as unknown;
       } catch (error) {
-        throw new InvalidResponseError(
+        const invalid = new InvalidResponseError(
           `Response body is not valid JSON: ${url}`,
           error,
         );
+        // A broken contract is a bug; report it so callers may handle it as a
+        // failed request without hiding it (ADR-0004).
+        this.errorReporter?.captureException(invalid, {
+          tags: { errorType: "invalid_json_response" },
+          extra: { url, status: res.status },
+        });
+        throw invalid;
       }
     }
 

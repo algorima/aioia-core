@@ -19,7 +19,6 @@ export {
   ClientError,
   NetworkError,
   InvalidResponseError,
-  isExpectedApiFailure,
 } from "./errors";
 export type { ErrorCode } from "./errors";
 

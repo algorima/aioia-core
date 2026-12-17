@@ -116,6 +116,34 @@ describe("BaseApiService.request", () => {
       expect(error).toBeInstanceOf(InvalidResponseError);
       expect((error as InvalidResponseError).cause).toBeInstanceOf(SyntaxError);
     });
+
+    it("should report an unparsable JSON body before throwing", async () => {
+      const errorReporter = {
+        captureMessage: jest.fn(),
+        captureException: jest.fn(),
+      };
+      const reporting = new TestApiService(
+        "https://api.example.com",
+        undefined,
+        errorReporter,
+      );
+      fetchMock.mockResolvedValue(
+        new Response("<html>oops</html>", {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+
+      const error = await reporting.request(URL).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(InvalidResponseError);
+      expect(errorReporter.captureException).toHaveBeenCalledWith(
+        error,
+        expect.objectContaining({
+          tags: { errorType: "invalid_json_response" },
+        }),
+      );
+    });
   });
 
   describe("default handleError", () => {

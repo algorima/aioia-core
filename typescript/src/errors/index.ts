@@ -50,5 +50,4 @@ export {
   ClientError,
   NetworkError,
   InvalidResponseError,
-  isExpectedApiFailure,
 } from "./exceptions";
