@@ -348,7 +348,8 @@ describe("BaseCrudRepository", () => {
 
       expect(mockCaptureException).toHaveBeenCalledTimes(1);
       const [capturedError, context] = mockCaptureException.mock.calls[0];
-      expect(capturedError.name).toBe("ZodError");
+      expect(capturedError).toBeInstanceOf(InvalidResponseError);
+      expect(capturedError.cause.name).toBe("ZodError");
       expect(context).toEqual({
         tags: {
           errorType: "zod_validation_failure",

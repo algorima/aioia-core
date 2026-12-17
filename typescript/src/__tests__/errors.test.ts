@@ -21,14 +21,23 @@ describe("ApiRequestError hierarchy", () => {
     );
   });
 
-  it("should keep NetworkError and InvalidResponseError out of ApiError", () => {
+  it("should put NetworkError under ApiRequestError but not ApiError", () => {
     const network = new NetworkError("Network request failed");
-    const invalid = new InvalidResponseError("Response body is not JSON");
 
     expect(network).toBeInstanceOf(ApiRequestError);
     expect(network).not.toBeInstanceOf(ApiError);
-    expect(invalid).toBeInstanceOf(ApiRequestError);
-    expect(invalid).not.toBeInstanceOf(ApiError);
+  });
+
+  it("should keep InvalidResponseError, a bug, out of ApiRequestError", () => {
+    const original = new SyntaxError("Unexpected token <");
+    const invalid = new InvalidResponseError(
+      "Response body is not JSON",
+      original,
+    );
+
+    expect(invalid).toBeInstanceOf(Error);
+    expect(invalid).not.toBeInstanceOf(ApiRequestError);
+    expect(invalid.cause).toBe(original);
   });
 
   it("should keep the original error as cause", () => {

@@ -3,9 +3,10 @@
  *
  * This module provides:
  * - ERROR_CODES: Standardized error codes synced with Python backend
- * - ApiRequestError: root of every API request failure, with
- *   ApiError (HTTP error response: ClientError, ServerError),
- *   NetworkError (no response) and InvalidResponseError (contract broken)
+ * - ApiRequestError: root of expected API request failures, with
+ *   ApiError (HTTP error response: ClientError, ServerError) and
+ *   NetworkError (no response)
+ * - InvalidResponseError: a broken response contract, a bug outside that root
  *
  * @example
  * import { ERROR_CODES, ApiError, ClientError } from '@aioia/core/errors';

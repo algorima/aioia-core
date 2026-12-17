@@ -61,8 +61,9 @@ export abstract class BaseCrudRepository<
           rawData: data,
         });
 
-        // Report validation failures for monitoring API schema changes
-        this.apiService.errorReporter?.captureException(error, {
+        // Report the error that is thrown, so a caller that rethrows it is not
+        // reported twice (Sentry skips an object it already captured)
+        this.apiService.errorReporter?.captureException(validationError, {
           tags: {
             errorType: "zod_validation_failure",
             resource: this.resource,
