@@ -1,15 +1,7 @@
 /**
  * Root of every failure of an API request.
- * Callers treat an ApiRequestError as an expected failure and anything else
- * as a bug to rethrow (ADR-0001).
- *
- * @example
- * try {
- *   await repository.getList();
- * } catch (error) {
- *   if (!(error instanceof ApiRequestError)) throw error;
- *   // show a fallback
- * }
+ * Not every ApiRequestError is expected: an InvalidResponseError is a broken
+ * contract, a bug. Use isExpectedApiFailure to decide what to handle (ADR-0004).
  */
 export class ApiRequestError extends Error {
   /**
@@ -120,3 +112,21 @@ export class ClientError extends ApiError {
     Object.setPrototypeOf(this, ClientError.prototype);
   }
 }
+
+/**
+ * Whether an error is an expected API failure: an HTTP error response
+ * (ApiError) or no response (NetworkError). Callers show feedback for these
+ * and rethrow anything else as a bug, InvalidResponseError included (ADR-0004).
+ *
+ * @example
+ * try {
+ *   await repository.getList();
+ * } catch (error) {
+ *   if (!isExpectedApiFailure(error)) throw error;
+ *   // show a fallback
+ * }
+ */
+export const isExpectedApiFailure = (
+  error: unknown,
+): error is ApiError | NetworkError =>
+  error instanceof ApiError || error instanceof NetworkError;

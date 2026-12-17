@@ -6,7 +6,25 @@ import {
   InvalidResponseError,
   NetworkError,
   ERROR_CODES,
+  isExpectedApiFailure,
 } from "../errors";
+
+describe("isExpectedApiFailure", () => {
+  it("should accept HTTP error responses and network failures", () => {
+    expect(isExpectedApiFailure(new ClientError("x", "CODE", 409))).toBe(true);
+    expect(isExpectedApiFailure(new ServerError("x", "CODE"))).toBe(true);
+    expect(isExpectedApiFailure(new NetworkError("offline"))).toBe(true);
+  });
+
+  it("should reject a broken contract and anything else as a bug", () => {
+    expect(isExpectedApiFailure(new InvalidResponseError("bad body"))).toBe(
+      false,
+    );
+    expect(isExpectedApiFailure(new ApiRequestError("unknown"))).toBe(false);
+    expect(isExpectedApiFailure(new TypeError("x is undefined"))).toBe(false);
+    expect(isExpectedApiFailure("thrown string")).toBe(false);
+  });
+});
 
 describe("ApiRequestError hierarchy", () => {
   it("should put HTTP error responses under ApiRequestError", () => {
