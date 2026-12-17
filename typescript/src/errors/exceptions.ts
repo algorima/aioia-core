@@ -1,7 +1,8 @@
 /**
- * Root of every failure of an API request.
- * Callers treat an ApiRequestError as an expected failure and anything else
- * as a bug to rethrow (ADR-0001).
+ * An expected failure of an API request: an HTTP error response or no
+ * response. Callers handle an ApiRequestError and rethrow anything else as a
+ * bug (ADR-0004). A broken contract is an InvalidResponseError, outside this
+ * root.
  *
  * @example
  * try {
@@ -40,11 +41,17 @@ export class NetworkError extends ApiRequestError {
 
 /**
  * A response arrived but broke the contract: the body could not be parsed,
- * or it failed schema validation.
+ * or it failed schema validation. A bug, not an ApiRequestError: the library
+ * reports it before throwing, and callers rethrow it unless they choose to
+ * show a fallback (ADR-0004).
  */
-export class InvalidResponseError extends ApiRequestError {
+export class InvalidResponseError extends Error {
+  /** The error this one wraps: the JSON or schema failure. */
+  readonly cause?: unknown;
+
   constructor(message: string, cause?: unknown) {
-    super(message, cause);
+    super(message);
+    this.cause = cause;
     this.name = "InvalidResponseError";
     Object.setPrototypeOf(this, InvalidResponseError.prototype);
   }
