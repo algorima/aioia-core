@@ -1,17 +1,18 @@
 /**
- * Root of every failure of an API request.
- * Callers treat an ApiRequestError as an expected failure and anything else
- * as a bug to rethrow (ADR-0001).
+ * An expected failure of an API request: an HTTP error response or no
+ * response. Callers handle a RequestFailedError and rethrow anything else as a
+ * bug (ADR-0004). A broken contract is a ResponseContractError, outside this
+ * root.
  *
  * @example
  * try {
  *   await repository.getList();
  * } catch (error) {
- *   if (!(error instanceof ApiRequestError)) throw error;
+ *   if (!(error instanceof RequestFailedError)) throw error;
  *   // show a fallback
  * }
  */
-export class ApiRequestError extends Error {
+export class RequestFailedError extends Error {
   /**
    * The error this one wraps, if any. A class field rather than ErrorOptions
    * because the build targets ES2020.
@@ -20,17 +21,18 @@ export class ApiRequestError extends Error {
 
   constructor(message: string, cause?: unknown) {
     super(message);
-    this.name = "ApiRequestError";
+    this.name = "RequestFailedError";
     this.cause = cause;
-    Object.setPrototypeOf(this, ApiRequestError.prototype);
+    Object.setPrototypeOf(this, RequestFailedError.prototype);
   }
 }
 
 /**
- * No response arrived: the request was rejected or the body stream failed.
+ * No response arrived: the request was rejected, timed out
+ * (AbortSignal.timeout) or the body stream failed.
  * A request the caller aborted is not wrapped.
  */
-export class NetworkError extends ApiRequestError {
+export class NetworkError extends RequestFailedError {
   constructor(message: string, cause?: unknown) {
     super(message, cause);
     this.name = "NetworkError";
@@ -39,14 +41,20 @@ export class NetworkError extends ApiRequestError {
 }
 
 /**
- * A response arrived but broke the contract: the body could not be parsed,
- * or it failed schema validation.
+ * Not a RequestFailedError. A response arrived but broke the contract: the
+ * body could not be parsed, or it failed schema validation. This is a bug, not
+ * an expected failure: the library reports it before throwing, and callers
+ * rethrow it unless they choose to show a fallback (ADR-0004).
  */
-export class InvalidResponseError extends ApiRequestError {
+export class ResponseContractError extends Error {
+  /** The error this one wraps: the JSON or schema failure. */
+  readonly cause?: unknown;
+
   constructor(message: string, cause?: unknown) {
-    super(message, cause);
-    this.name = "InvalidResponseError";
-    Object.setPrototypeOf(this, InvalidResponseError.prototype);
+    super(message);
+    this.cause = cause;
+    this.name = "ResponseContractError";
+    Object.setPrototypeOf(this, ResponseContractError.prototype);
   }
 }
 
@@ -55,9 +63,9 @@ export class InvalidResponseError extends ApiRequestError {
  * Follows RFC 9457 Problem Details for HTTP APIs pattern.
  *
  * @example
- * throw new ApiError('Resource not found', 'RESOURCE_NOT_FOUND', 404);
+ * throw new HttpError('Resource not found', 'RESOURCE_NOT_FOUND', 404);
  */
-export class ApiError extends ApiRequestError {
+export class HttpError extends RequestFailedError {
   /** HTTP status code */
   readonly statusCode: number;
 
@@ -66,10 +74,10 @@ export class ApiError extends ApiRequestError {
 
   constructor(message: string, errorCode: string, statusCode: number) {
     super(message);
-    this.name = "ApiError";
+    this.name = "HttpError";
     this.statusCode = statusCode;
     this.errorCode = errorCode;
-    Object.setPrototypeOf(this, ApiError.prototype);
+    Object.setPrototypeOf(this, HttpError.prototype);
   }
 
   /**
@@ -96,13 +104,13 @@ export class ApiError extends ApiRequestError {
  * Use for unexpected server errors, database failures, or external service issues.
  *
  * @example
- * throw new ServerError('Database connection failed', 'DATABASE_ERROR');
+ * throw new HttpServerError('Database connection failed', 'DATABASE_ERROR');
  */
-export class ServerError extends ApiError {
+export class HttpServerError extends HttpError {
   constructor(message: string, errorCode: string, statusCode = 500) {
     super(message, errorCode, statusCode);
-    this.name = "ServerError";
-    Object.setPrototypeOf(this, ServerError.prototype);
+    this.name = "HttpServerError";
+    Object.setPrototypeOf(this, HttpServerError.prototype);
   }
 }
 
@@ -111,12 +119,12 @@ export class ServerError extends ApiError {
  * Use for validation errors, authentication failures, or resource not found.
  *
  * @example
- * throw new ClientError('Invalid email format', 'VALIDATION_ERROR', 422);
+ * throw new HttpClientError('Invalid email format', 'VALIDATION_ERROR', 422);
  */
-export class ClientError extends ApiError {
+export class HttpClientError extends HttpError {
   constructor(message: string, errorCode: string, statusCode = 400) {
     super(message, errorCode, statusCode);
-    this.name = "ClientError";
-    Object.setPrototypeOf(this, ClientError.prototype);
+    this.name = "HttpClientError";
+    Object.setPrototypeOf(this, HttpClientError.prototype);
   }
 }

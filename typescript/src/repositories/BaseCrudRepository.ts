@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import type { BaseApiService } from "../client/BaseApiService";
-import { InvalidResponseError } from "../errors/exceptions";
+import { ResponseContractError } from "../errors/exceptions";
 
 import type {
   BaseRecord,
@@ -40,7 +40,7 @@ export abstract class BaseCrudRepository<
    * @param data The raw API response data to validate
    * @param schema The Zod schema to validate against
    * @returns The validated and parsed data
-   * @throws InvalidResponseError with descriptive message if validation fails
+   * @throws ResponseContractError with descriptive message if validation fails
    */
   protected validateResponse<T>(data: unknown, schema: z.ZodSchema<T>): T {
     try {
@@ -50,7 +50,7 @@ export abstract class BaseCrudRepository<
         const issues = error.issues
           .map((issue) => `${issue.path.join(".")}: ${issue.message}`)
           .join("; ");
-        const validationError = new InvalidResponseError(
+        const validationError = new ResponseContractError(
           `API response validation failed for ${this.resource}: ${issues}`,
           error,
         );
@@ -61,8 +61,9 @@ export abstract class BaseCrudRepository<
           rawData: data,
         });
 
-        // Report validation failures for monitoring API schema changes
-        this.apiService.errorReporter?.captureException(error, {
+        // Report the error that is thrown, so a caller that rethrows it is not
+        // reported twice (Sentry skips an object it already captured)
+        this.apiService.errorReporter?.captureException(validationError, {
           tags: {
             errorType: "zod_validation_failure",
             resource: this.resource,
