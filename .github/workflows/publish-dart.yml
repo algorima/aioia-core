@@ -1,0 +1,16 @@
+name: Publish Dart to pub.dev
+
+# pub.dev는 태그 push로 시작한 워크플로에서만 자동 게시를 받는다.
+# 태그 패턴은 pub.dev 패키지 관리 화면의 `dart-v{{version}}`과 같아야 한다.
+on:
+  push:
+    tags:
+      - "dart-v[0-9]+.[0-9]+.[0-9]+"
+
+jobs:
+  publish:
+    permissions:
+      id-token: write
+    uses: dart-lang/setup-dart/.github/workflows/publish.yml@v1
+    with:
+      working-directory: dart
