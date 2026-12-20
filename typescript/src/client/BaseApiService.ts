@@ -2,11 +2,11 @@ import { z } from "zod";
 
 import { INTERNAL_SERVER_ERROR, VALIDATION_ERROR } from "../errors/codes";
 import {
-  ApiError,
-  ClientError,
-  InvalidResponseError,
+  HttpError,
+  HttpClientError,
+  ResponseContractError,
   NetworkError,
-  ServerError,
+  HttpServerError,
 } from "../errors/exceptions";
 
 export interface ApiErrorData {
@@ -127,9 +127,9 @@ export abstract class BaseApiService {
 
   /**
    * Makes a request to the API.
-   * Throws NetworkError when no response arrives and InvalidResponseError when
+   * Throws NetworkError when no response arrives and ResponseContractError when
    * a JSON body cannot be parsed. An error status goes to handleError, whose
-   * error is thrown as is: the request fails with an ApiRequestError only if
+   * error is thrown as is: the request fails with a RequestFailedError only if
    * handleError throws one, which every override must do (ADR-0001).
    * A request the caller cancels rejects with the cancel reason unchanged.
    * @param url The full URL to request.
@@ -186,7 +186,7 @@ export abstract class BaseApiService {
       try {
         return JSON.parse(text) as unknown;
       } catch (error) {
-        const invalid = new InvalidResponseError(
+        const invalid = new ResponseContractError(
           `Response body is not valid JSON: ${url}`,
           error,
         );
@@ -205,10 +205,10 @@ export abstract class BaseApiService {
 
   /**
    * Handles an error status. The default reads the backend error body into a
-   * ServerError (5xx) or ClientError (anything else).
+   * HttpServerError (5xx) or HttpClientError (anything else).
    * Subclasses override it for environment-specific handling such as token
    * refresh, and can reuse readApiError. An override must throw an
-   * ApiRequestError subtype for a failed request; request does not wrap what
+   * RequestFailedError subtype for a failed request; request does not wrap what
    * it throws, so control-flow errors such as a retry signal pass through.
    * @param response The raw fetch Response object.
    * @param _isRetry Whether this is a retry attempt after session refresh.
@@ -221,13 +221,13 @@ export abstract class BaseApiService {
   }
 
   /**
-   * Reads the backend error body into an ApiError. `detail` is read in the
+   * Reads the backend error body into an HttpError. `detail` is read in the
    * shapes of detailSchema and `code` only when it is a string, each on its
    * own. Whatever is missing, such as on a gateway's HTML page, falls back to
    * the status line and INTERNAL_SERVER_ERROR.
    * @param response The raw fetch Response object with an error status.
    */
-  protected async readApiError(response: Response): Promise<ApiError> {
+  protected async readApiError(response: Response): Promise<HttpError> {
     const raw: unknown = await response.json().catch(() => null);
     const body =
       typeof raw === "object" && raw !== null
@@ -252,7 +252,7 @@ export abstract class BaseApiService {
     const finalCode = code || INTERNAL_SERVER_ERROR;
 
     return response.status >= 500
-      ? new ServerError(finalMessage, finalCode, response.status)
-      : new ClientError(finalMessage, finalCode, response.status);
+      ? new HttpServerError(finalMessage, finalCode, response.status)
+      : new HttpClientError(finalMessage, finalCode, response.status);
   }
 }

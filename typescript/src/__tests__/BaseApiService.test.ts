@@ -1,10 +1,10 @@
 import { BaseApiService } from "../client/BaseApiService";
 import {
-  ClientError,
+  HttpClientError,
   ERROR_CODES,
-  InvalidResponseError,
+  ResponseContractError,
   NetworkError,
-  ServerError,
+  HttpServerError,
 } from "../errors";
 
 class TestApiService extends BaseApiService {
@@ -103,7 +103,7 @@ describe("BaseApiService.request", () => {
   });
 
   describe("when the response breaks the contract", () => {
-    it("should throw InvalidResponseError for an unparsable JSON body", async () => {
+    it("should throw ResponseContractError for an unparsable JSON body", async () => {
       fetchMock.mockResolvedValue(
         new Response("<html>oops</html>", {
           status: 200,
@@ -113,8 +113,10 @@ describe("BaseApiService.request", () => {
 
       const error = await service.request(URL).catch((e: unknown) => e);
 
-      expect(error).toBeInstanceOf(InvalidResponseError);
-      expect((error as InvalidResponseError).cause).toBeInstanceOf(SyntaxError);
+      expect(error).toBeInstanceOf(ResponseContractError);
+      expect((error as ResponseContractError).cause).toBeInstanceOf(
+        SyntaxError,
+      );
     });
 
     it("should report an unparsable JSON body before throwing", async () => {
@@ -136,7 +138,7 @@ describe("BaseApiService.request", () => {
 
       const error = await reporting.request(URL).catch((e: unknown) => e);
 
-      expect(error).toBeInstanceOf(InvalidResponseError);
+      expect(error).toBeInstanceOf(ResponseContractError);
       expect(errorReporter.captureException).toHaveBeenCalledWith(
         error,
         expect.objectContaining({
@@ -147,7 +149,7 @@ describe("BaseApiService.request", () => {
   });
 
   describe("default handleError", () => {
-    it("should read a 4xx body into ClientError", async () => {
+    it("should read a 4xx body into HttpClientError", async () => {
       fetchMock.mockResolvedValue(
         jsonResponse(
           { detail: "Item not found", code: ERROR_CODES.RESOURCE_NOT_FOUND },
@@ -157,7 +159,7 @@ describe("BaseApiService.request", () => {
 
       const error = await service.request(URL).catch((e: unknown) => e);
 
-      expect(error).toBeInstanceOf(ClientError);
+      expect(error).toBeInstanceOf(HttpClientError);
       expect(error).toMatchObject({
         message: "Item not found",
         errorCode: ERROR_CODES.RESOURCE_NOT_FOUND,
@@ -165,7 +167,7 @@ describe("BaseApiService.request", () => {
       });
     });
 
-    it("should read a 5xx body into ServerError", async () => {
+    it("should read a 5xx body into HttpServerError", async () => {
       fetchMock.mockResolvedValue(
         jsonResponse(
           { detail: "Database failed", code: ERROR_CODES.DATABASE_ERROR },
@@ -175,7 +177,7 @@ describe("BaseApiService.request", () => {
 
       const error = await service.request(URL).catch((e: unknown) => e);
 
-      expect(error).toBeInstanceOf(ServerError);
+      expect(error).toBeInstanceOf(HttpServerError);
       expect(error).toMatchObject({
         message: "Database failed",
         errorCode: ERROR_CODES.DATABASE_ERROR,
@@ -194,7 +196,7 @@ describe("BaseApiService.request", () => {
 
       const error = await service.request(URL).catch((e: unknown) => e);
 
-      expect(error).toBeInstanceOf(ServerError);
+      expect(error).toBeInstanceOf(HttpServerError);
       expect(error).toMatchObject({
         message: "502 Bad Gateway",
         errorCode: ERROR_CODES.INTERNAL_SERVER_ERROR,
@@ -217,7 +219,7 @@ describe("BaseApiService.request", () => {
 
       const error = await service.request(URL).catch((e: unknown) => e);
 
-      expect(error).toBeInstanceOf(ClientError);
+      expect(error).toBeInstanceOf(HttpClientError);
       expect(error).toMatchObject({
         message: "Item not found: 1",
         errorCode: ERROR_CODES.RESOURCE_NOT_FOUND,
@@ -242,7 +244,7 @@ describe("BaseApiService.request", () => {
 
       const error = await service.request(URL).catch((e: unknown) => e);
 
-      expect(error).toBeInstanceOf(ClientError);
+      expect(error).toBeInstanceOf(HttpClientError);
       expect(error).toMatchObject({
         message: "Input should be less than or equal to 100",
         errorCode: ERROR_CODES.VALIDATION_ERROR,

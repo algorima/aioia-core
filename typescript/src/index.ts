@@ -13,12 +13,12 @@
 // Errors (synced with Python aioia_core.errors)
 export {
   ERROR_CODES,
-  ApiRequestError,
-  ApiError,
-  ServerError,
-  ClientError,
+  RequestFailedError,
+  HttpError,
+  HttpServerError,
+  HttpClientError,
   NetworkError,
-  InvalidResponseError,
+  ResponseContractError,
 } from "./errors";
 export type { ErrorCode } from "./errors";
 

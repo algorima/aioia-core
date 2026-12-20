@@ -3,21 +3,21 @@
  *
  * This module provides:
  * - ERROR_CODES: Standardized error codes synced with Python backend
- * - ApiRequestError: root of expected API request failures, with
- *   ApiError (HTTP error response: ClientError, ServerError) and
+ * - RequestFailedError: root of expected API request failures, with
+ *   HttpError (HTTP error response: HttpClientError, HttpServerError) and
  *   NetworkError (no response)
- * - InvalidResponseError: a broken response contract, a bug outside that root
+ * - ResponseContractError: a broken response contract, a bug outside that root
  *
  * @example
- * import { ERROR_CODES, ApiError, ClientError } from '@aioia/core/errors';
+ * import { ERROR_CODES, HttpError, HttpClientError } from '@aioia/core/errors';
  *
  * // Check error code
- * if (error instanceof ApiError && error.hasCode(ERROR_CODES.UNAUTHORIZED)) {
+ * if (error instanceof HttpError && error.hasCode(ERROR_CODES.UNAUTHORIZED)) {
  *   // Handle unauthorized
  * }
  *
  * // Create typed error
- * throw new ClientError('Invalid input', ERROR_CODES.VALIDATION_ERROR, 422);
+ * throw new HttpClientError('Invalid input', ERROR_CODES.VALIDATION_ERROR, 422);
  */
 
 // Error codes (synced with Python aioia_core.errors.error_codes)
@@ -45,10 +45,10 @@ export type { ErrorCode } from "./codes";
 
 // Error classes
 export {
-  ApiRequestError,
-  ApiError,
-  ServerError,
-  ClientError,
+  RequestFailedError,
+  HttpError,
+  HttpServerError,
+  HttpClientError,
   NetworkError,
-  InvalidResponseError,
+  ResponseContractError,
 } from "./exceptions";

@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { BaseApiService } from "../client/BaseApiService";
 import type { ErrorReporter } from "../client/BaseApiService";
-import { InvalidResponseError } from "../errors";
+import { ResponseContractError } from "../errors";
 import { BaseCrudRepository } from "../repositories/BaseCrudRepository";
 import type { BaseRecord } from "../repositories/types";
 
@@ -252,14 +252,14 @@ describe("BaseCrudRepository", () => {
       );
     });
 
-    it("should throw InvalidResponseError for an invalid response", async () => {
+    it("should throw ResponseContractError for an invalid response", async () => {
       mockRequest.mockResolvedValueOnce({
         data: [{ id: "1", name: 123 }],
         total: 1,
       });
 
       await expect(repository.getList()).rejects.toBeInstanceOf(
-        InvalidResponseError,
+        ResponseContractError,
       );
     });
 
@@ -348,7 +348,7 @@ describe("BaseCrudRepository", () => {
 
       expect(mockCaptureException).toHaveBeenCalledTimes(1);
       const [capturedError, context] = mockCaptureException.mock.calls[0];
-      expect(capturedError).toBeInstanceOf(InvalidResponseError);
+      expect(capturedError).toBeInstanceOf(ResponseContractError);
       expect(capturedError.cause.name).toBe("ZodError");
       expect(context).toEqual({
         tags: {
