@@ -130,7 +130,7 @@ export abstract class BaseApiService {
    * Throws NetworkError when no response arrives and ResponseContractError when
    * a JSON body cannot be parsed. An error status goes to handleError, whose
    * error is thrown as is: the request fails with a RequestFailedError only if
-   * handleError throws one, which every override must do (ADR-0001).
+   * handleError throws one, which every override must do (ADR-0004).
    * A request the caller cancels rejects with the cancel reason unchanged.
    * @param url The full URL to request.
    * @param options The options for the fetch request.
