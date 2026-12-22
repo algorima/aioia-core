@@ -16,7 +16,7 @@ class CrudDeleteResult {
   /// 삭제된 항목 ID.
   final String id;
 
-  /// 리소스 이름 (예: `companions`).
+  /// 리소스 이름 (예: `studios`).
   final String type;
 
   /// 서버가 기록한 삭제 시각. 응답에 없으면 null.

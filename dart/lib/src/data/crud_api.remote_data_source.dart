@@ -16,16 +16,16 @@ import 'package:aioia_core/src/http/crud_http_client.dart';
 ///
 /// 백엔드가 aioia-core 3.0 미만이면 기본 `BaseCrudRouter` 목록 라우트가
 /// `pageSize`를 무시하므로, 그런 리소스에는 아직 쓸 수 없습니다(조회 시
-/// `_checkPageSize`가 [StateError]로 실패). AIdol 라우터처럼 목록 라우트에서
+/// `_checkPageSize`가 [StateError]로 실패). 목록 라우트를 재정의해
 /// `pageSize`를 받는 리소스에는 쓸 수 있습니다.
 ///
 /// ```dart
-/// final companionRelationshipRemoteDataSourceProvider =
-///     Provider<ICrudRemoteDataSource<CompanionRelationshipResponseDto>>(
+/// final studioRemoteDataSourceProvider =
+///     Provider<ICrudRemoteDataSource<StudioDto>>(
 ///       (ref) => CrudApiRemoteDataSource(
 ///         httpClient: ref.watch(crudHttpClientProvider),
-///         resourcePath: '/api/v2/aidol/companion-relationships',
-///         fromJson: CompanionRelationshipResponseDto.fromJson,
+///         resourcePath: '/api/v2/studios',
+///         fromJson: StudioDto.fromJson,
 ///       ),
 ///     );
 /// ```
@@ -143,7 +143,7 @@ class CrudApiRemoteDataSource<TDto> implements ICrudRemoteDataSource<TDto> {
   /// 항목을 삭제합니다.
   ///
   /// `BaseCrudRouter`는 `{data: {id, type, metadata}}` 삭제 스텁을 돌려주지만,
-  /// 컴패니언(그룹에서 제외한 엔티티 반환)과 관계성(204, 본문 없음)처럼 삭제
+  /// 삭제된 엔티티를 돌려주거나 본문 없이 204를 돌려주는 등 삭제
   /// 라우트를 재정의한 리소스가 있습니다. 2xx면 삭제된 것이므로 스텁 모양이
   /// 아닌 본문은 요청한 id와 리소스 이름으로 결과를 만듭니다.
   @override
