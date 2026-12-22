@@ -1,34 +1,43 @@
 import {
-  ApiError,
-  ApiRequestError,
-  ServerError,
-  ClientError,
-  InvalidResponseError,
+  HttpError,
+  RequestFailedError,
+  HttpServerError,
+  HttpClientError,
+  ResponseContractError,
   NetworkError,
   ERROR_CODES,
 } from "../errors";
 
-describe("ApiRequestError hierarchy", () => {
-  it("should put HTTP error responses under ApiRequestError", () => {
-    expect(new ApiError("Test", "TEST_CODE", 400)).toBeInstanceOf(
-      ApiRequestError,
+describe("RequestFailedError hierarchy", () => {
+  it("should put HTTP error responses under RequestFailedError", () => {
+    expect(new HttpError("Test", "TEST_CODE", 400)).toBeInstanceOf(
+      RequestFailedError,
     );
-    expect(new ClientError("Test", "TEST_CODE")).toBeInstanceOf(
-      ApiRequestError,
+    expect(new HttpClientError("Test", "TEST_CODE")).toBeInstanceOf(
+      RequestFailedError,
     );
-    expect(new ServerError("Test", "TEST_CODE")).toBeInstanceOf(
-      ApiRequestError,
+    expect(new HttpServerError("Test", "TEST_CODE")).toBeInstanceOf(
+      RequestFailedError,
     );
   });
 
-  it("should keep NetworkError and InvalidResponseError out of ApiError", () => {
+  it("should put NetworkError under RequestFailedError but not HttpError", () => {
     const network = new NetworkError("Network request failed");
-    const invalid = new InvalidResponseError("Response body is not JSON");
 
-    expect(network).toBeInstanceOf(ApiRequestError);
-    expect(network).not.toBeInstanceOf(ApiError);
-    expect(invalid).toBeInstanceOf(ApiRequestError);
-    expect(invalid).not.toBeInstanceOf(ApiError);
+    expect(network).toBeInstanceOf(RequestFailedError);
+    expect(network).not.toBeInstanceOf(HttpError);
+  });
+
+  it("should keep ResponseContractError, a bug, out of RequestFailedError", () => {
+    const original = new SyntaxError("Unexpected token <");
+    const invalid = new ResponseContractError(
+      "Response body is not JSON",
+      original,
+    );
+
+    expect(invalid).toBeInstanceOf(Error);
+    expect(invalid).not.toBeInstanceOf(RequestFailedError);
+    expect(invalid.cause).toBe(original);
   });
 
   it("should keep the original error as cause", () => {
@@ -40,40 +49,44 @@ describe("ApiRequestError hierarchy", () => {
     expect(error).toBeInstanceOf(Error);
   });
 
-  it("should name InvalidResponseError", () => {
-    const error = new InvalidResponseError("bad body");
+  it("should name ResponseContractError", () => {
+    const error = new ResponseContractError("bad body");
 
-    expect(error.name).toBe("InvalidResponseError");
+    expect(error.name).toBe("ResponseContractError");
     expect(error.cause).toBeUndefined();
   });
 });
 
-describe("ApiError", () => {
+describe("HttpError", () => {
   it("should create error with correct properties", () => {
-    const error = new ApiError("Resource not found", "RESOURCE_NOT_FOUND", 404);
+    const error = new HttpError(
+      "Resource not found",
+      "RESOURCE_NOT_FOUND",
+      404,
+    );
 
     expect(error.message).toBe("Resource not found");
     expect(error.errorCode).toBe("RESOURCE_NOT_FOUND");
     expect(error.statusCode).toBe(404);
-    expect(error.name).toBe("ApiError");
+    expect(error.name).toBe("HttpError");
   });
 
   it("should be instanceof Error", () => {
-    const error = new ApiError("Test", "TEST_CODE", 400);
+    const error = new HttpError("Test", "TEST_CODE", 400);
 
     expect(error).toBeInstanceOf(Error);
-    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toBeInstanceOf(HttpError);
   });
 
   describe("hasCode", () => {
     it("should return true for matching code", () => {
-      const error = new ApiError("Test", ERROR_CODES.UNAUTHORIZED, 401);
+      const error = new HttpError("Test", ERROR_CODES.UNAUTHORIZED, 401);
 
       expect(error.hasCode(ERROR_CODES.UNAUTHORIZED)).toBe(true);
     });
 
     it("should return false for non-matching code", () => {
-      const error = new ApiError("Test", ERROR_CODES.UNAUTHORIZED, 401);
+      const error = new HttpError("Test", ERROR_CODES.UNAUTHORIZED, 401);
 
       expect(error.hasCode(ERROR_CODES.FORBIDDEN)).toBe(false);
     });
@@ -81,7 +94,7 @@ describe("ApiError", () => {
 
   describe("toJSON", () => {
     it("should serialize to RFC 9457 format", () => {
-      const error = new ApiError("Invalid input", "VALIDATION_ERROR", 422);
+      const error = new HttpError("Invalid input", "VALIDATION_ERROR", 422);
 
       expect(error.toJSON()).toEqual({
         status: 422,
@@ -92,16 +105,16 @@ describe("ApiError", () => {
   });
 });
 
-describe("ServerError", () => {
+describe("HttpServerError", () => {
   it("should default to status 500", () => {
-    const error = new ServerError("Database failed", "DATABASE_ERROR");
+    const error = new HttpServerError("Database failed", "DATABASE_ERROR");
 
     expect(error.statusCode).toBe(500);
-    expect(error.name).toBe("ServerError");
+    expect(error.name).toBe("HttpServerError");
   });
 
   it("should allow custom status code", () => {
-    const error = new ServerError(
+    const error = new HttpServerError(
       "Service unavailable",
       "EXTERNAL_SERVICE_ERROR",
       503,
@@ -110,15 +123,15 @@ describe("ServerError", () => {
     expect(error.statusCode).toBe(503);
   });
 
-  it("should be instanceof ApiError", () => {
-    const error = new ServerError("Test", "TEST_CODE");
+  it("should be instanceof HttpError", () => {
+    const error = new HttpServerError("Test", "TEST_CODE");
 
-    expect(error).toBeInstanceOf(ApiError);
-    expect(error).toBeInstanceOf(ServerError);
+    expect(error).toBeInstanceOf(HttpError);
+    expect(error).toBeInstanceOf(HttpServerError);
   });
 
   it("should serialize to JSON correctly", () => {
-    const error = new ServerError("Database failed", "DATABASE_ERROR", 503);
+    const error = new HttpServerError("Database failed", "DATABASE_ERROR", 503);
 
     expect(error.toJSON()).toEqual({
       status: 503,
@@ -128,29 +141,29 @@ describe("ServerError", () => {
   });
 });
 
-describe("ClientError", () => {
+describe("HttpClientError", () => {
   it("should default to status 400", () => {
-    const error = new ClientError("Bad request", "VALIDATION_ERROR");
+    const error = new HttpClientError("Bad request", "VALIDATION_ERROR");
 
     expect(error.statusCode).toBe(400);
-    expect(error.name).toBe("ClientError");
+    expect(error.name).toBe("HttpClientError");
   });
 
   it("should allow custom status code", () => {
-    const error = new ClientError("Not found", "RESOURCE_NOT_FOUND", 404);
+    const error = new HttpClientError("Not found", "RESOURCE_NOT_FOUND", 404);
 
     expect(error.statusCode).toBe(404);
   });
 
-  it("should be instanceof ApiError", () => {
-    const error = new ClientError("Test", "TEST_CODE");
+  it("should be instanceof HttpError", () => {
+    const error = new HttpClientError("Test", "TEST_CODE");
 
-    expect(error).toBeInstanceOf(ApiError);
-    expect(error).toBeInstanceOf(ClientError);
+    expect(error).toBeInstanceOf(HttpError);
+    expect(error).toBeInstanceOf(HttpClientError);
   });
 
   it("should serialize to JSON correctly", () => {
-    const error = new ClientError("Invalid input", "VALIDATION_ERROR", 422);
+    const error = new HttpClientError("Invalid input", "VALIDATION_ERROR", 422);
 
     expect(error.toJSON()).toEqual({
       status: 422,

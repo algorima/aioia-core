@@ -1,6 +1,6 @@
 ---
 id: ADR-0001
-status: Accepted
+status: Superseded by ADR-0004
 date: 2026-11-15
 scope:
   - typescript/src/errors/exceptions.ts
