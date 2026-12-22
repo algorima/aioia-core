@@ -15,7 +15,7 @@ ADR-0004는 오류 클래스 이름을 정하면서 "HTTP 오류 상태의 응�
 
 당시 후보는 `HttpError`와 `HttpStatusError` 둘이었다. 이름만 주고 뜻과 상속 구조를 맞히게 한 시험(안마다 맥락 없는 에이전트 3명)에서 두 안의 읽힘이 같았고, 선례(got·ky)와 길이로 `HttpError`를 골랐다. Dart 패키지로의 이식은 따지지 않았다.
 
-이 ADR을 쓸 때 Dart 패키지는 아직 머지되지 않았다(#60). #60의 오류 클래스는 3.x 이름을 옮긴 것(`ApiRequestException`, `ApiException` 등)이고, #60 코멘트(2026-12-22 10:32Z)는 "Dart 오류 이름을 TypeScript(ADR-0004)와 똑같이 맞출 때 겹치는 이름"으로 `HttpError`를 `HttpException`으로 옮긴 표를 냈다. 그 표에서 다른 이름도 `Error`를 `Exception`으로 바꿨다(`ResponseContractError`만 그대로). 이렇게 옮긴 `HttpException`은 `dart:io`의 같은 이름 클래스(전송 실패)와 겹친다. #60은 HTTP 전송을 `CrudHttpClient` 포트로 받으므로, 그 포트를 `dart:io`의 `HttpClient`로 구현하는 사람은 두 `HttpException`을 한 파일에서 다루게 된다.
+이 ADR을 쓸 때 Dart 패키지는 아직 머지되지 않았다(#60). #60의 오류 클래스는 3.x 이름을 옮긴 것(`ApiRequestException`, `ApiException` 등)이고, #60 코멘트(2026-12-22 10:32Z)는 "Dart 오류 이름을 TypeScript(ADR-0004)와 똑같이 맞출 때 겹치는 이름"으로 `HttpError`를 `HttpException`으로 옮긴 표를 냈다. 같은 코멘트에서 다른 이름도 `Error`를 `Exception`으로 바꿨다(`ResponseContractError`만 그대로). 이렇게 옮긴 `HttpException`은 `dart:io`의 같은 이름 클래스(전송 실패)와 겹친다. #60은 HTTP 전송을 `CrudHttpClient` 포트로 받으므로, 그 포트를 `dart:io`의 `HttpClient`로 구현하는 사람은 두 `HttpException`을 한 파일에서 다루게 된다.
 
 #60 코멘트는 11:25Z에 이름을 바꾸자고 했다가 12:01Z에 겹침을 그대로 두어도 된다고 보았다. `package:http`와 dio가 `dart:io`의 `HttpException`을 감싸 앱 코드까지 올라오지 않고, `dart:io`의 `HttpClient`를 직접 쓰는 경우는 README에 `import 'dart:io' hide HttpException;`을 적으면 된다는 근거였다. 아래 확인에서 `hide`나 prefix를 빠뜨려도 진단이 없다는 것이 드러나, README 안내만으로는 실수를 막지 못한다고 보고 뒤집었다.
 
