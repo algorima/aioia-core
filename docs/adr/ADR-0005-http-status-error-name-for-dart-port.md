@@ -1,0 +1,59 @@
+---
+id: ADR-0005
+status: Accepted
+date: 2026-12-22
+scope:
+  - typescript/src/errors/exceptions.ts
+supersedes: []
+---
+
+# ADR-0005: 상태 코드 오류 클래스는 `HttpStatusError`로 부른다
+
+## Context
+
+ADR-0004는 오류 클래스 이름을 정하면서 "HTTP 오류 상태의 응답이 왔다"는 클래스를 `HttpError`로 불렀다(ky·got의 `HTTPError`와 같은 뜻). 이 ADR은 그 표의 이 한 줄만 바꾼다. ADR-0004의 나머지(계층, 보고 규칙, 다른 이름)는 그대로다.
+
+당시 후보는 `HttpError`와 `HttpStatusError` 둘이었다. 이름만 주고 뜻과 상속 구조를 맞히게 한 시험(안마다 맥락 없는 에이전트 3명)에서 두 안의 읽힘이 같았고, 선례(got·ky)와 길이로 `HttpError`를 골랐다. Dart 패키지로의 이식은 따지지 않았다.
+
+Dart 패키지(`dart/`)는 TypeScript 이름을 따르되 접미사를 Dart 관례(잡을 실패는 `Exception`)로 바꾼다. 그러면 `HttpError`는 `HttpException`이 되는데, `dart:io`에 같은 이름의 `HttpException`(전송 실패)이 있다. 이 패키지는 HTTP 전송을 `CrudHttpClient` 포트로 받으므로, 그 포트를 `dart:io`의 `HttpClient`로 구현하는 사람은 두 `HttpException`을 한 파일에서 다룬다.
+
+Dart 3.10.9로 확인한 동작:
+
+- `dart:io`와 일반 라이브러리가 같은 이름을 내보내면 오류 없이 일반 라이브러리 쪽이 이긴다. 그래서 `on HttpException`은 조용히 패키지 쪽을 가리키고 `dart:io`의 전송 실패는 잡히지 않고 빠져나간다(`dart run`으로 확인).
+- `hide`·`as` prefix를 써도 prefix를 한 번 빠뜨리면 같은 일이 일어나고 진단이 없다.
+- `dart analyze`는 설정 없음, `package:lints` recommended, `flutter_lints`, 전체 lint 규칙 234개 어느 것으로도 이를 짚지 않았다.
+
+또 `HttpError`는 라이브러리마다 뜻이 갈린다. ky·got에서는 상태 코드 오류지만 httpx에서는 뿌리(`RequestError`와 `HTTPStatusError`의 부모)다. ADR-0004가 `RequestError`를 피한 기준("선례의 뜻이 갈리면 피한다")에 `HttpError`도 걸린다. httpx에서 같은 뜻의 클래스는 `HTTPStatusError`다.
+
+## 후보
+
+1. **`HttpError`를 두고 Dart만 다른 이름(`HttpStatusException`)을 쓴다**
+   - 장점: TypeScript는 바뀌지 않는다.
+   - 단점: 두 언어의 이름 대응에 예외가 생겨 대응표를 따로 관리해야 한다. httpx와 뜻이 갈리는 문제는 남는다.
+2. **`HttpStatusError`를 정식 이름으로 더하고 `HttpError`를 폐기 예정 별칭으로 남긴다**
+   - 장점: 4.x minor로 나가고 아무것도 깨지지 않는다.
+   - 단점: 같은 클래스에 이름이 둘인 기간이 생기고, 다음 메이저에서 한 번 더 지워야 한다.
+3. **`HttpError`를 `HttpStatusError`로 바꾸고 메이저를 올린다**
+   - 장점: 이름이 하나로 끝나고, Dart는 규칙대로 `HttpStatusException`이 되어 대응표에 예외가 없다.
+   - 단점: 메이저 변경. 4.0.0 직후의 메이저다.
+
+## Decision
+
+- 상태 코드 오류 클래스의 이름은 `HttpStatusError`다. `HttpError`는 내보내지 않는다(별칭 없음).
+- `error.name`도 `"HttpStatusError"`다.
+- Dart 패키지에서 같은 클래스는 `HttpStatusException`이다.
+
+## Rationale
+
+- 후보 3을 골랐다. 확인한 소비처는 buppy(타입 import 4곳)와 trade-safety(오류 클래스를 쓰지 않음)뿐이라, 별칭 기간을 두는 비용(후보 2)이 얻는 것보다 크다.
+- 당시 `HttpError`를 고른 근거는 시험이 비긴 상태에서의 선례와 길이였다. 이식 충돌과 httpx와의 뜻 차이는 그 근거보다 무겁다.
+
+## Consequences
+
+- 메이저 변경이다. `HttpError`를 import하거나 `error.name === "HttpError"`로 거르던 코드는 `HttpStatusError`로 바꾼다.
+- peer 범위를 `<5.0.0`으로 막아 둔 소비 패키지(trade-safety)는 범위를 넓혀야 5.x와 함께 설치된다.
+- `HttpClientError`·`HttpServerError`·`RequestFailedError`·`NetworkError`·`ResponseContractError`는 바뀌지 않는다.
+
+## 재검토 조건
+
+- Dart 외의 언어로 이식할 때 `HttpStatus…` 이름이 그 언어의 표준 라이브러리와 겹치면 다시 본다.
