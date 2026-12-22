@@ -15,7 +15,9 @@ ADR-0004는 오류 클래스 이름을 정하면서 "HTTP 오류 상태의 응�
 
 당시 후보는 `HttpError`와 `HttpStatusError` 둘이었다. 이름만 주고 뜻과 상속 구조를 맞히게 한 시험(안마다 맥락 없는 에이전트 3명)에서 두 안의 읽힘이 같았고, 선례(got·ky)와 길이로 `HttpError`를 골랐다. Dart 패키지로의 이식은 따지지 않았다.
 
-Dart 패키지(`dart/`)는 TypeScript 이름을 따르되 접미사를 Dart 관례(잡을 실패는 `Exception`)로 바꾼다. 그러면 `HttpError`는 `HttpException`이 되는데, `dart:io`에 같은 이름의 `HttpException`(전송 실패)이 있다. 이 패키지는 HTTP 전송을 `CrudHttpClient` 포트로 받으므로, 그 포트를 `dart:io`의 `HttpClient`로 구현하는 사람은 두 `HttpException`을 한 파일에서 다룬다.
+이 ADR을 쓸 때 Dart 패키지는 아직 머지되지 않았다(#60). #60의 오류 클래스는 3.x 이름을 옮긴 것(`ApiRequestException`, `ApiException` 등)이고, 4.x 이름에 맞추는 안으로 "TypeScript 이름을 따르되 접미사를 Dart 관례(잡을 실패는 `Exception`)로 바꾼다"가 #60 코멘트에서 나왔다. 그 규칙대로면 `HttpError`는 `HttpException`이 되는데, `dart:io`에 같은 이름의 `HttpException`(전송 실패)이 있다. #60은 HTTP 전송을 `CrudHttpClient` 포트로 받으므로, 그 포트를 `dart:io`의 `HttpClient`로 구현하는 사람은 두 `HttpException`을 한 파일에서 다루게 된다.
+
+#60 코멘트(2026-12-22 12:01Z)는 처음에 겹침을 그대로 두어도 된다고 보았다. `package:http`와 dio가 `dart:io`의 `HttpException`을 감싸 앱 코드까지 올라오지 않는다는 근거였다. 이 판단은 포트를 `dart:io`로 직접 구현하는 경우를 빠뜨렸고, 아래 확인으로 뒤집었다.
 
 Dart 3.10.9로 확인한 동작:
 
@@ -23,7 +25,7 @@ Dart 3.10.9로 확인한 동작:
 - `hide`·`as` prefix를 써도 prefix를 한 번 빠뜨리면 같은 일이 일어나고 진단이 없다.
 - `dart analyze`는 설정 없음, `package:lints` recommended, `flutter_lints`, 전체 lint 규칙 234개 어느 것으로도 이를 짚지 않았다.
 
-또 `HttpError`는 라이브러리마다 뜻이 갈린다. ky·got에서는 상태 코드 오류지만 httpx에서는 뿌리(`RequestError`와 `HTTPStatusError`의 부모)다. ADR-0004가 `RequestError`를 피한 기준("선례의 뜻이 갈리면 피한다")에 `HttpError`도 걸린다. httpx에서 같은 뜻의 클래스는 `HTTPStatusError`다.
+또 `HttpError`는 라이브러리마다 뜻이 갈린다. ky·got에서는 상태 코드 오류지만 httpx에서는 뿌리(`RequestError`와 `HTTPStatusError`의 부모)다. ADR-0004는 httpx와 got에서 `RequestError`의 뜻이 갈려 "겹치지 않는 이름을 골랐다"고 적었는데, `HttpError`도 같은 식으로 갈린다. httpx에서 같은 뜻의 클래스는 `HTTPStatusError`다.
 
 ## 후보
 
@@ -34,14 +36,14 @@ Dart 3.10.9로 확인한 동작:
    - 장점: 4.x minor로 나가고 아무것도 깨지지 않는다.
    - 단점: 같은 클래스에 이름이 둘인 기간이 생기고, 다음 메이저에서 한 번 더 지워야 한다.
 3. **`HttpError`를 `HttpStatusError`로 바꾸고 메이저를 올린다**
-   - 장점: 이름이 하나로 끝나고, Dart는 규칙대로 `HttpStatusException`이 되어 대응표에 예외가 없다.
+   - 장점: 이름이 하나로 끝나고, 접미사 규칙을 채택하면 Dart는 `HttpStatusException`이 되어 대응표에 예외가 없다.
    - 단점: 메이저 변경. 4.0.0 직후의 메이저다.
 
 ## Decision
 
 - 상태 코드 오류 클래스의 이름은 `HttpStatusError`다. `HttpError`는 내보내지 않는다(별칭 없음).
 - `error.name`도 `"HttpStatusError"`다.
-- Dart 패키지에서 같은 클래스는 `HttpStatusException`이다.
+- Dart 패키지의 이름은 이 ADR이 정하지 않는다. 위 접미사 규칙을 채택하면 같은 클래스는 `HttpStatusException`이 되어 `dart:io`와 겹치지 않는다.
 
 ## Rationale
 
