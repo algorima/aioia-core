@@ -16,7 +16,7 @@ supersedes: []
 
 ## Context
 
-buppy 모바일의 generic CRUD 계층(domain, data, HTTP 포트, 요청 오류)은 Python·TypeScript 구현과 같은 와이어 규격을 따른다. Dart만 buppy 안에 두면 규격을 바꿀 때 세 구현이 한 PR에서 보이지 않는다. 그래서 이 레포에 Dart 패키지 `aioia_core`를 둔다(설계: buppy `docs/design/20261203-1738-mobile-crud-core-package-split.tdd.md`).
+Dart(Flutter) 클라이언트의 generic CRUD 계층(domain, data, HTTP 포트, 요청 오류)은 Python·TypeScript 구현과 같은 와이어 규격을 따른다. Dart만 소비처 앱 안에 두면 규격을 바꿀 때 세 구현이 한 PR에서 보이지 않는다. 그래서 이 레포에 Dart 패키지 `aioia_core`를 둔다.
 
 Python과 TypeScript는 main push 실행 하나에서 semantic-release가 커밋 메시지로 버전을 정하고, 버전 줄을 CI 작업 폴더에서만 고친 뒤 바로 게시한다. 레포의 버전 줄(`package.json`, `pyproject.toml`)은 `0.1.0`으로 남는다. Dart는 이 방식을 그대로 쓸 수 없다. 제약은 셋이다.
 
@@ -64,6 +64,6 @@ Python과 TypeScript는 main push 실행 하나에서 semantic-release가 커밋
 
 ## Consequences
 
-- Dart 패키지를 고치려면 aioia-core PR, 릴리스 PR 승인·머지, buppy의 의존 버전 올리기 PR이 필요하다.
+- Dart 패키지를 고치려면 aioia-core PR, 릴리스 PR 승인·머지, 소비처의 의존 버전 올리기 PR이 필요하다.
 - 같은 레포의 Python·TypeScript와 릴리스 방식이 다르다. 이 문서가 그 이유다.
 - App의 private key를 가진 쪽은 태그를 만들어 게시를 시작할 수 있고, 태그를 push할 수 있는 사람도 같다. Dart 문서는 태그 보호 규칙이 유연하지 않다며 GitHub 배포 환경을 권한다. pub.dev에서 "Require GitHub Actions environment"를 켜고, GitHub에 required reviewers가 있는 `pub.dev` 환경을 만든 뒤 `publish-dart.yml`에 `environment: pub.dev`를 넘기는 것을 권한다. 환경 이름은 OIDC 토큰에 실리므로 워크플로 파일을 고쳐도 우회되지 않는다. 이 설정은 이 PR에 들어 있지 않다.

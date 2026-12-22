@@ -122,7 +122,7 @@ void main() {
               CrudFilter(
                 field: 'name',
                 operator: CrudFilterOperator.contains,
-                value: 'buppy',
+                value: 'alpha',
               ),
               CrudFilter(
                 field: 'score',
@@ -146,7 +146,7 @@ void main() {
         {
           'operator': 'or',
           'value': [
-            {'field': 'name', 'operator': 'contains', 'value': 'buppy'},
+            {'field': 'name', 'operator': 'contains', 'value': 'alpha'},
             {'field': 'score', 'operator': 'gte', 'value': 10},
           ],
         },
