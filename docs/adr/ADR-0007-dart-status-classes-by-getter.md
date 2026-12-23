@@ -15,12 +15,12 @@ supersedes: []
 
 ADR-0004는 TypeScript의 오류 계층을, ADR-0005는 상태 코드 오류의 이름(`HttpStatusError`)을 정했다. ADR-0005는 Dart 이름을 정하지 않고 "`Error`를 `Exception`으로 옮기면 `HttpStatusException`이 된다"고만 적었다.
 
-TypeScript는 상태 코드 오류를 `HttpClientError`(4xx)와 `HttpServerError`(5xx)로 나눈다. 나눈 까닭은 두 가지로 알려져 있으나 ADR에는 적혀 있지 않았다.
+TypeScript는 상태 코드 오류를 `HttpClientError`(4xx)와 `HttpServerError`(5xx)로 나눈다. 나눈 까닭은 ADR에 적혀 있지 않다. 2026-12-23에 확인한 소비처에서 이 구분이 하는 일은 둘이다.
 
-1. 상태 코드를 보존한 채 5xx만 오류 추적 도구에 보고하도록 타입으로 가른다.
+1. 5xx만 오류 추적 도구에 보고하는 판정(`instanceof HttpServerError`).
 2. `error.name`이 오류 추적 도구와 분석 이벤트에 남아, 서버 잘못과 요청 잘못이 숫자 없이 갈린다.
 
-Dart로 옮길 때 이 두 까닭을 확인했다.
+Dart로 옮길 때 이 두 쓰임을 확인했다.
 
 - 2026-12-23 모바일 소비처 기준, 요청 실패는 상태 코드와 무관하게 모두 예상된 실패로 처리돼 5xx도 보고되지 않는다. 분석 이벤트에 오류 이름을 싣는 곳도 없다.
 - Sentry Dart SDK(8.14.2 `sentry_exception_factory.dart`)는 예외의 `runtimeType`을 타입 이름으로 쓴다. 그러나 5xx만 보고하면 보고되는 상태 코드 오류는 모두 5xx라, 이름이 상태 코드보다 더 알려 주는 것이 없다.
@@ -53,7 +53,7 @@ Dart로 옮길 때 이 두 까닭을 확인했다.
 - 4xx·5xx는 `HttpStatusException.isClientError`(400–499)·`isServerError`(500–599)로 가른다.
 - 둘 다 아닌 상태(1xx, 3xx, 600 이상)는 하위 분류 없이 `HttpStatusException`이다. 4xx와 달리 요청 잘못이 아니다.
 - 어떤 요청 실패를 보고할지는 패키지가 아니라 앱이 정한다(ADR-0004). 패키지는 앱이 가를 수 있도록 상태 코드와 getter를 준다.
-- 응답 객체는 있는데 상태 코드가 없으면 `CrudHttpClient` 구현체가 `ResponseContractError`를 보고하고 던진다. `HttpStatusException.status`는 null도 0도 아닌 실제 상태 코드다.
+- 응답 객체는 있는데 상태 코드가 없으면 `CrudHttpClient` 구현체가 자기 보고 수단으로 `ResponseContractError`를 보고하고 던진다. `HttpStatusException.status`는 null도 0도 아닌 실제 상태 코드다. 같은 결함을 `StateError`로 던지는 길도 있지만, 응답을 받는 경로의 결함은 ADR-0004대로 `ResponseContractError` 한 타입으로 모아 앱이 한 곳에서 가르고 보고하게 한다.
 
 ## Rationale
 
