@@ -63,9 +63,9 @@ export class ResponseContractError extends Error {
  * Follows RFC 9457 Problem Details for HTTP APIs pattern.
  *
  * @example
- * throw new HttpError('Resource not found', 'RESOURCE_NOT_FOUND', 404);
+ * throw new HttpStatusError('Resource not found', 'RESOURCE_NOT_FOUND', 404);
  */
-export class HttpError extends RequestFailedError {
+export class HttpStatusError extends RequestFailedError {
   /** HTTP status code */
   readonly statusCode: number;
 
@@ -74,10 +74,10 @@ export class HttpError extends RequestFailedError {
 
   constructor(message: string, errorCode: string, statusCode: number) {
     super(message);
-    this.name = "HttpError";
+    this.name = "HttpStatusError";
     this.statusCode = statusCode;
     this.errorCode = errorCode;
-    Object.setPrototypeOf(this, HttpError.prototype);
+    Object.setPrototypeOf(this, HttpStatusError.prototype);
   }
 
   /**
@@ -106,7 +106,7 @@ export class HttpError extends RequestFailedError {
  * @example
  * throw new HttpServerError('Database connection failed', 'DATABASE_ERROR');
  */
-export class HttpServerError extends HttpError {
+export class HttpServerError extends HttpStatusError {
   constructor(message: string, errorCode: string, statusCode = 500) {
     super(message, errorCode, statusCode);
     this.name = "HttpServerError";
@@ -121,7 +121,7 @@ export class HttpServerError extends HttpError {
  * @example
  * throw new HttpClientError('Invalid email format', 'VALIDATION_ERROR', 422);
  */
-export class HttpClientError extends HttpError {
+export class HttpClientError extends HttpStatusError {
   constructor(message: string, errorCode: string, statusCode = 400) {
     super(message, errorCode, statusCode);
     this.name = "HttpClientError";
