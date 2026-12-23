@@ -62,7 +62,7 @@ Dart로 옮길 때 이 두 까닭을 확인했다.
 
 ## Consequences
 
-- 두 언어의 이름 대응에서 TypeScript `HttpClientError`·`HttpServerError`는 Dart의 getter에 대응한다.
+- 두 언어의 이름 대응에서 TypeScript `HttpServerError`는 `isServerError`에, `HttpClientError`는 `isClientError`에 대응한다. 다만 범위가 다르다. TypeScript는 500 이상을 `HttpServerError`, 그 밖을 모두 `HttpClientError`로 만들고, Dart는 500–599와 400–499만 가른다(아래 TypeScript 경계 항목).
 - 요청 실패를 예상된 실패로 처리하는 소비처는 `isClientError`인 `HttpStatusException`과 `NetworkException`만 예상된 실패로 보고, 나머지 상태 코드 오류는 보고한다.
 - `CrudHttpClient` 구현체는 상태 코드가 없는 응답을 직접 걸러야 한다. 패키지는 이를 강제하지 못한다.
 - TypeScript가 500 미만을 모두 `HttpClientError`로 분류하는 경계는 이 ADR이 바꾸지 않는다. 고치면 `instanceof HttpClientError`의 범위가 바뀐다.

@@ -1,9 +1,11 @@
-/// 예상된 요청 실패의 뿌리.
+/// 요청 실패의 뿌리.
 ///
 /// aioia-core ADR-0004·ADR-0007대로 요청 실패는 [HttpStatusException]과
-/// [NetworkException] 둘뿐입니다. 호출처는 "이 타입이면 예상된 실패로
-/// 처리하고, 아니면 버그로 다시 던진다"로 가릅니다. 응답이 계약을 어긴
-/// 결함은 이 계층 밖의 `ResponseContractError`입니다.
+/// [NetworkException] 둘뿐입니다. 호출처는 "이 타입이면 요청 실패로
+/// 처리하고, 아니면 버그로 다시 던진다"로 가릅니다. 그중 보고 없이 넘겨도
+/// 되는 예상된 실패는 [HttpStatusException.isClientError]인 상태 코드 오류와
+/// [NetworkException]이고, 나머지 상태 코드 오류는 보고합니다. 응답이 계약을
+/// 어긴 결함은 이 계층 밖의 `ResponseContractError`입니다.
 sealed class RequestFailedException implements Exception {
   /// [RequestFailedException]을 생성합니다.
   const RequestFailedException();
