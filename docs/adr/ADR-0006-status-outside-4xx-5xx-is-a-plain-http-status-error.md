@@ -39,7 +39,7 @@ ADR-0001은 `BaseApiService`의 기본 `handleError`를 "5xx는 `ServerError`, �
 
 - 후보 2를 골랐다. 이름과 주석이 말하는 범위에 동작을 맞추는 가장 작은 변경이다.
 - 후보 3의 새 클래스는 필요가 확인되지 않았다. 필요해지면 `HttpStatusError` 아래에 더할 수 있고, 그때도 `HttpStatusError`로 잡던 코드는 그대로 돈다.
-- 2026-12-23에 확인한 소비처(buppy, trade-safety, activity-timeblock) 가운데 이 차이에 기대는 코드는 없었다. buppy는 `HttpClientError`를 오류 코드와 함께만 확인하고, `HttpServerError`는 보고 여부에만 쓴다. 나머지 둘은 이 두 클래스를 쓰지 않는다.
+- 2026-12-23에 확인한 algorima 소비처 세 곳 가운데 이 차이에 기대는 코드는 없었다. 한 곳은 `HttpClientError`를 오류 코드와 함께만 확인하고 `HttpServerError`는 보고 여부에만 쓴다. 나머지 둘은 이 두 클래스를 쓰지 않는다.
 
 ## Consequences
 
