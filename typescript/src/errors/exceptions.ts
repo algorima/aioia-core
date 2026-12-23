@@ -69,32 +69,38 @@ export class HttpStatusError extends RequestFailedError {
   /** HTTP status code */
   readonly statusCode: number;
 
-  /** Machine-readable error code for client-side error handling */
-  readonly errorCode: string;
+  /**
+   * Machine-readable error code the response carried, for client-side error
+   * handling. Undefined when the response carried none, such as a gateway's
+   * HTML page.
+   */
+  readonly code: string | undefined;
 
-  constructor(message: string, errorCode: string, statusCode: number) {
+  constructor(message: string, code: string | undefined, statusCode: number) {
     super(message);
     this.name = "HttpStatusError";
     this.statusCode = statusCode;
-    this.errorCode = errorCode;
+    this.code = code;
     Object.setPrototypeOf(this, HttpStatusError.prototype);
   }
 
   /**
-   * Check if this error matches a specific error code.
+   * Check if this error matches a specific error code. False when the
+   * response carried no code.
    */
   hasCode(code: string): boolean {
-    return this.errorCode === code;
+    return this.code === code;
   }
 
   /**
-   * Convert to a plain object for serialization.
+   * Convert to a plain object for serialization. `code` is left out when the
+   * response carried none.
    */
-  toJSON(): { status: number; detail: string; code: string } {
+  toJSON(): { status: number; detail: string; code?: string } {
     return {
       status: this.statusCode,
       detail: this.message,
-      code: this.errorCode,
+      ...(this.code === undefined ? {} : { code: this.code }),
     };
   }
 }
@@ -107,8 +113,8 @@ export class HttpStatusError extends RequestFailedError {
  * throw new HttpServerError('Database connection failed', 'DATABASE_ERROR');
  */
 export class HttpServerError extends HttpStatusError {
-  constructor(message: string, errorCode: string, statusCode = 500) {
-    super(message, errorCode, statusCode);
+  constructor(message: string, code: string | undefined, statusCode = 500) {
+    super(message, code, statusCode);
     this.name = "HttpServerError";
     Object.setPrototypeOf(this, HttpServerError.prototype);
   }
@@ -122,8 +128,8 @@ export class HttpServerError extends HttpStatusError {
  * throw new HttpClientError('Invalid email format', 'VALIDATION_ERROR', 422);
  */
 export class HttpClientError extends HttpStatusError {
-  constructor(message: string, errorCode: string, statusCode = 400) {
-    super(message, errorCode, statusCode);
+  constructor(message: string, code: string | undefined, statusCode = 400) {
+    super(message, code, statusCode);
     this.name = "HttpClientError";
     Object.setPrototypeOf(this, HttpClientError.prototype);
   }

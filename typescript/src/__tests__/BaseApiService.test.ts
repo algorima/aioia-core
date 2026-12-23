@@ -163,7 +163,7 @@ describe("BaseApiService.request", () => {
       expect(error).toBeInstanceOf(HttpClientError);
       expect(error).toMatchObject({
         message: "Item not found",
-        errorCode: ERROR_CODES.RESOURCE_NOT_FOUND,
+        code: ERROR_CODES.RESOURCE_NOT_FOUND,
         statusCode: 404,
       });
     });
@@ -181,7 +181,7 @@ describe("BaseApiService.request", () => {
       expect(error).toBeInstanceOf(HttpServerError);
       expect(error).toMatchObject({
         message: "Database failed",
-        errorCode: ERROR_CODES.DATABASE_ERROR,
+        code: ERROR_CODES.DATABASE_ERROR,
         statusCode: 500,
       });
     });
@@ -217,7 +217,7 @@ describe("BaseApiService.request", () => {
       expect(error).toBeInstanceOf(HttpServerError);
       expect(error).toMatchObject({
         message: "502 Bad Gateway",
-        errorCode: ERROR_CODES.INTERNAL_SERVER_ERROR,
+        code: undefined,
         statusCode: 502,
       });
     });
@@ -240,7 +240,7 @@ describe("BaseApiService.request", () => {
       expect(error).toBeInstanceOf(HttpClientError);
       expect(error).toMatchObject({
         message: "Item not found: 1",
-        errorCode: ERROR_CODES.RESOURCE_NOT_FOUND,
+        code: ERROR_CODES.RESOURCE_NOT_FOUND,
       });
     });
 
@@ -265,7 +265,7 @@ describe("BaseApiService.request", () => {
       expect(error).toBeInstanceOf(HttpClientError);
       expect(error).toMatchObject({
         message: "Input should be less than or equal to 100",
-        errorCode: ERROR_CODES.VALIDATION_ERROR,
+        code: ERROR_CODES.VALIDATION_ERROR,
         statusCode: 422,
       });
     });
@@ -279,7 +279,7 @@ describe("BaseApiService.request", () => {
 
       expect(error).toMatchObject({
         message: "Item not found",
-        errorCode: ERROR_CODES.INTERNAL_SERVER_ERROR,
+        code: undefined,
       });
     });
 
@@ -298,7 +298,7 @@ describe("BaseApiService.request", () => {
 
       expect(error).toMatchObject({
         message: "Item not found: 1",
-        errorCode: ERROR_CODES.RESOURCE_NOT_FOUND,
+        code: ERROR_CODES.RESOURCE_NOT_FOUND,
       });
     });
 
@@ -315,7 +315,7 @@ describe("BaseApiService.request", () => {
 
       expect(error).toMatchObject({
         message: "400 Bad Request",
-        errorCode: ERROR_CODES.INTERNAL_SERVER_ERROR,
+        code: undefined,
       });
     });
 
