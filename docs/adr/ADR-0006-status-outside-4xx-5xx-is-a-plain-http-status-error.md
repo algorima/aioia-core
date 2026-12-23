@@ -39,11 +39,12 @@ ADR-0001은 `BaseApiService`의 기본 `handleError`를 "5xx는 `ServerError`, �
 
 - 후보 2를 골랐다. 이름과 주석이 말하는 범위에 동작을 맞추는 가장 작은 변경이다.
 - 후보 3의 새 클래스는 필요가 확인되지 않았다. 필요해지면 `HttpStatusError` 아래에 더할 수 있고, 그때도 `HttpStatusError`로 잡던 코드는 그대로 돈다.
-- 2026-12-23에 확인한 소비처 가운데 이 차이에 기대는 코드는 없었다. buppy(#1692 head `238825c`)는 `HttpClientError`를 오류 코드와 함께만 확인하고, `HttpServerError`는 보고 여부에만 쓴다. trade-safety와 activity-timeblock은 이 두 클래스를 쓰지 않는다.
+- 2026-12-23에 확인한 소비처(buppy, trade-safety, activity-timeblock) 가운데 이 차이에 기대는 코드는 없었다. buppy는 `HttpClientError`를 오류 코드와 함께만 확인하고, `HttpServerError`는 보고 여부에만 쓴다. 나머지 둘은 이 두 클래스를 쓰지 않는다.
 
 ## Consequences
 
 - 던지는 타입이 바뀐다. 4xx·5xx 밖의 오류 응답을 `HttpClientError`·`HttpServerError`로 잡거나 `error.name`으로 거르던 코드는 `HttpStatusError`와 `statusCode`로 바꾼다.
+- 4xx·5xx 밖의 상태를 보고할지는 ADR-0004대로 하위 클래스가 정한다. 보고 여부를 `instanceof HttpServerError`로 가르는 하위 클래스에서는 600 이상인 상태가 더 이상 보고되지 않는다(3xx는 전에도 보고되지 않았다).
 - `HttpStatusError`를 직접 만든 객체가 라이브러리 기본 경로에서도 나온다. `HttpStatusError`를 추상처럼 다루던 코드는 없는지 확인한다.
 - ADR-0001의 "5xx는 `ServerError`, 그 밖은 `ClientError`" 문장은 이 ADR이 대신한다. ADR-0001은 이미 ADR-0004로 대체된 상태라 `status`는 그대로 둔다.
 
