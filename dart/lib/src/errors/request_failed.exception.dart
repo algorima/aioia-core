@@ -17,45 +17,54 @@ sealed class RequestFailedException implements Exception {
 /// 요청이 잘못된 것이 아닙니다.
 class HttpStatusException extends RequestFailedException {
   /// [HttpStatusException]을 생성합니다.
-  const HttpStatusException({required this.status, this.code, this.detail});
+  const HttpStatusException({
+    required this.statusCode,
+    this.code,
+    this.message,
+  });
 
   /// 오류 응답 본문에서 [HttpStatusException]을 만듭니다.
   ///
   /// 백엔드는 `{"detail": {"detail": <메시지>, "code": <코드>}}` 중첩 형태와
   /// `{"detail": <메시지>, "code": <코드>}` 최상위 형태(예: 크레딧 충전 409)로
-  /// 오류를 내려 줍니다. 해석할 수 없는 부분은 null로 둡니다.
-  factory HttpStatusException.fromResponse(int status, Object? body) {
+  /// 오류를 내려 줍니다. 본문의 `detail`은 [message]로 읽고, 해석할 수 없는
+  /// 부분은 null로 둡니다.
+  factory HttpStatusException.fromResponse(int statusCode, Object? body) {
     String? code;
-    String? detail;
+    String? message;
     if (body is Map<String, dynamic>) {
       final nested = body['detail'];
       final error = nested is Map<String, dynamic> ? nested : body;
       final rawCode = error['code'];
       final rawDetail = error['detail'];
       code = rawCode is String ? rawCode : null;
-      detail = rawDetail is String ? rawDetail : null;
+      message = rawDetail is String ? rawDetail : null;
     }
-    return HttpStatusException(status: status, code: code, detail: detail);
+    return HttpStatusException(
+      statusCode: statusCode,
+      code: code,
+      message: message,
+    );
   }
 
   /// 응답의 HTTP 상태 코드.
-  final int status;
+  final int statusCode;
 
-  /// 서버가 내려준 오류 코드 (예: `RESOURCE_NOT_FOUND`).
+  /// 서버가 내려준 오류 코드 (예: `RESOURCE_NOT_FOUND`). 없으면 null.
   final String? code;
 
-  /// 서버가 내려준 오류 메시지.
-  final String? detail;
+  /// 서버가 내려준 오류 메시지(본문의 `detail`). 없으면 null.
+  final String? message;
 
   /// 상태 코드가 400–499인지. 요청이 잘못된 실패입니다.
-  bool get isClientError => status >= 400 && status < 500;
+  bool get isClientError => statusCode >= 400 && statusCode < 500;
 
   /// 상태 코드가 500–599인지. 서버 쪽 실패입니다.
-  bool get isServerError => status >= 500 && status < 600;
+  bool get isServerError => statusCode >= 500 && statusCode < 600;
 
   @override
   String toString() =>
-      'HttpStatusException($status, code: $code, detail: $detail)';
+      'HttpStatusException($statusCode, code: $code, message: $message)';
 }
 
 /// 응답을 받지 못한 실패(연결 끊김, 시간 초과 등).

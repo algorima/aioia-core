@@ -301,7 +301,7 @@ void main() {
     test('하나라도 실패하면 실패한다', () async {
       // Given
       when(() => mockHttp.get(any())).thenThrow(
-        const HttpStatusException(status: 404, code: 'RESOURCE_NOT_FOUND'),
+        const HttpStatusException(statusCode: 404, code: 'RESOURCE_NOT_FOUND'),
       );
 
       // When & Then
@@ -421,7 +421,7 @@ void main() {
       // Given
       when(
         () => mockHttp.delete(any()),
-      ).thenThrow(const HttpStatusException(status: 404));
+      ).thenThrow(const HttpStatusException(statusCode: 404));
 
       // When & Then
       await expectLater(
