@@ -24,4 +24,4 @@ dart test
 
 ## 배포
 
-main에 `dart/`를 바꾼 `feat`·`fix` 커밋이 들어가면 release-please가 릴리스 PR을 열고 `pubspec.yaml`과 `CHANGELOG.md`를 고칩니다. 그 PR을 머지하면 `dart-v<버전>` 태그가 생기고 `publish-dart.yml`이 pub.dev에 올립니다(trusted publishing). 버전과 태그는 손으로 고치지 않습니다. 근거: `docs/adr/ADR-0005-dart-package-published-by-version-tag.md`.
+main에 `dart/`를 바꾼 `feat`·`fix` 커밋이 들어가면 release-please가 릴리스 PR을 열고 `pubspec.yaml`과 `CHANGELOG.md`를 고칩니다. 그 PR을 머지하면 `dart-v<버전>` 태그가 생기고 `publish-dart.yml`이 pub.dev에 올립니다(trusted publishing). 버전과 태그는 손으로 고치지 않습니다. 근거: `docs/adr/ADR-0006-dart-package-published-by-version-tag.md`.
