@@ -51,7 +51,8 @@ Dart로 옮길 때 이 두 까닭을 확인했다.
 
 - 이름은 TypeScript에서 `Error`를 `Exception`으로 옮긴다: `RequestFailedException`(sealed 뿌리), `HttpStatusException`, `NetworkException`. `ResponseContractError`는 `Error`를 상속하고 뿌리 밖에 둔다(ADR-0004).
 - 4xx·5xx는 `HttpStatusException.isClientError`(400–499)·`isServerError`(500–599)로 가른다.
-- 둘 다 아닌 상태(1xx, 3xx, 600 이상)는 요청 잘못이 아니므로 예상된 실패로 숨기지 않는다.
+- 둘 다 아닌 상태(1xx, 3xx, 600 이상)는 하위 분류 없이 `HttpStatusException`이다. 4xx와 달리 요청 잘못이 아니다.
+- 어떤 요청 실패를 보고할지는 패키지가 아니라 앱이 정한다(ADR-0004). 패키지는 앱이 가를 수 있도록 상태 코드와 getter를 준다.
 - 응답 객체는 있는데 상태 코드가 없으면 `CrudHttpClient` 구현체가 `ResponseContractError`를 보고하고 던진다. `HttpStatusException.status`는 null도 0도 아닌 실제 상태 코드다.
 
 ## Rationale
@@ -63,7 +64,7 @@ Dart로 옮길 때 이 두 까닭을 확인했다.
 ## Consequences
 
 - 두 언어의 이름 대응에서 TypeScript `HttpServerError`는 `isServerError`에, `HttpClientError`는 `isClientError`에 대응한다. 다만 범위가 다르다. TypeScript는 500 이상을 `HttpServerError`, 그 밖을 모두 `HttpClientError`로 만들고, Dart는 500–599와 400–499만 가른다(아래 TypeScript 경계 항목).
-- 요청 실패를 예상된 실패로 처리하는 소비처는 `isClientError`인 `HttpStatusException`과 `NetworkException`만 예상된 실패로 보고, 나머지 상태 코드 오류는 보고한다.
+- 앱은 보고 정책을 상태 코드로 표현한다. 예: 5xx만 보고하면 `isServerError`, 요청 잘못이 아닌 상태 코드 오류를 모두 보고하면 `!isClientError`.
 - `CrudHttpClient` 구현체는 상태 코드가 없는 응답을 직접 걸러야 한다. 패키지는 이를 강제하지 못한다.
 - TypeScript가 500 미만을 모두 `HttpClientError`로 분류하는 경계는 이 ADR이 바꾸지 않는다. 고치면 `instanceof HttpClientError`의 범위가 바뀐다.
 
