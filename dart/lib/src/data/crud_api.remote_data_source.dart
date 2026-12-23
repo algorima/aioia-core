@@ -6,7 +6,7 @@ import 'package:aioia_core/src/domain/crud_filter.vo.dart';
 import 'package:aioia_core/src/domain/crud_filter_operator.enum.dart';
 import 'package:aioia_core/src/domain/crud_list_params.vo.dart';
 import 'package:aioia_core/src/domain/crud_page.vo.dart';
-import 'package:aioia_core/src/errors/api_request.exception.dart';
+import 'package:aioia_core/src/errors/response_contract.error.dart';
 import 'package:aioia_core/src/http/crud_http_client.dart';
 
 /// [CrudHttpClient] 기반 Generic CRUD 원격 데이터소스 구현체.
@@ -33,7 +33,7 @@ class CrudApiRemoteDataSource<TDto> implements ICrudRemoteDataSource<TDto> {
   /// [CrudApiRemoteDataSource]를 생성합니다.
   ///
   /// [resourcePath]는 리소스 목록 경로입니다 (예: `/api/v2/studios`).
-  /// [errorReporter]는 응답이 계약을 어겼을 때 [InvalidResponseException]을
+  /// [errorReporter]는 응답이 계약을 어겼을 때 [ResponseContractError]를
   /// 던지기 전에 호출됩니다.
   const CrudApiRemoteDataSource({
     required CrudHttpClient httpClient,
@@ -52,9 +52,9 @@ class CrudApiRemoteDataSource<TDto> implements ICrudRemoteDataSource<TDto> {
 
   String _itemPath(String id) => '$_resourcePath/${Uri.encodeComponent(id)}';
 
-  /// 계약 위반을 보고하고 [InvalidResponseException]을 던집니다.
+  /// 계약 위반을 보고하고 [ResponseContractError]를 던집니다.
   Never _invalid(String message) {
-    final error = InvalidResponseException('$_resourcePath: $message');
+    final error = ResponseContractError('$_resourcePath: $message');
     final reporter = _errorReporter;
     if (reporter != null) reporter(error, StackTrace.current);
     throw error;

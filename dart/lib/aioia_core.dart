@@ -16,6 +16,7 @@ export 'src/domain/crud_list_params.vo.dart';
 export 'src/domain/crud_page.vo.dart';
 export 'src/domain/crud_sort.vo.dart';
 export 'src/domain/crud_sort_order.enum.dart';
-export 'src/errors/api_request.exception.dart';
 export 'src/errors/error_codes.dart';
+export 'src/errors/request_failed.exception.dart';
+export 'src/errors/response_contract.error.dart';
 export 'src/http/crud_http_client.dart';

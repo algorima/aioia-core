@@ -6,7 +6,8 @@ import 'package:aioia_core/src/domain/crud_filter_operator.enum.dart';
 import 'package:aioia_core/src/domain/crud_list_params.vo.dart';
 import 'package:aioia_core/src/domain/crud_sort.vo.dart';
 import 'package:aioia_core/src/domain/crud_sort_order.enum.dart';
-import 'package:aioia_core/src/errors/api_request.exception.dart';
+import 'package:aioia_core/src/errors/request_failed.exception.dart';
+import 'package:aioia_core/src/errors/response_contract.error.dart';
 import 'package:test/test.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -221,19 +222,19 @@ void main() {
       );
     });
 
-    test('응답에 total이 없으면 보고하고 InvalidResponseException으로 실패한다', () async {
+    test('응답에 total이 없으면 보고하고 ResponseContractError로 실패한다', () async {
       // Given
       stubList({'data': <dynamic>[]});
 
       // When & Then
       await expectLater(
         dataSource.getList(const CrudListParams()),
-        throwsA(isA<InvalidResponseException>()),
+        throwsA(isA<ResponseContractError>()),
       );
-      expect(reported.single, isA<InvalidResponseException>());
+      expect(reported.single, isA<ResponseContractError>());
     });
 
-    test('본문이 객체가 아니면 InvalidResponseException으로 실패한다', () async {
+    test('본문이 객체가 아니면 ResponseContractError로 실패한다', () async {
       // Given
       when(
         () => mockHttp.get(any(), query: any(named: 'query')),
@@ -242,7 +243,7 @@ void main() {
       // When & Then
       await expectLater(
         dataSource.getList(const CrudListParams()),
-        throwsA(isA<InvalidResponseException>()),
+        throwsA(isA<ResponseContractError>()),
       );
     });
   });
@@ -264,7 +265,7 @@ void main() {
       verify(() => mockHttp.get('$resourcePath/a%2Fb')).called(1);
     });
 
-    test('data가 없으면 보고하고 InvalidResponseException으로 실패한다', () async {
+    test('data가 없으면 보고하고 ResponseContractError로 실패한다', () async {
       // Given
       when(
         () => mockHttp.get(any()),
@@ -273,7 +274,7 @@ void main() {
       // When & Then
       await expectLater(
         dataSource.getOne('1'),
-        throwsA(isA<InvalidResponseException>()),
+        throwsA(isA<ResponseContractError>()),
       );
       expect(reported, hasLength(1));
     });
@@ -299,14 +300,14 @@ void main() {
 
     test('하나라도 실패하면 실패한다', () async {
       // Given
-      when(
-        () => mockHttp.get(any()),
-      ).thenThrow(const ApiException(status: 404, code: 'RESOURCE_NOT_FOUND'));
+      when(() => mockHttp.get(any())).thenThrow(
+        const HttpStatusException(status: 404, code: 'RESOURCE_NOT_FOUND'),
+      );
 
       // When & Then
       await expectLater(
         dataSource.getMany(['1', '2']),
-        throwsA(isA<ApiException>()),
+        throwsA(isA<HttpStatusException>()),
       );
     });
   });
@@ -416,14 +417,17 @@ void main() {
       expect(result.type, resourcePath.split('/').last);
     });
 
-    test('ApiException이 전파된다', () async {
+    test('HttpStatusException이 전파된다', () async {
       // Given
       when(
         () => mockHttp.delete(any()),
-      ).thenThrow(const ApiException(status: 404));
+      ).thenThrow(const HttpStatusException(status: 404));
 
       // When & Then
-      await expectLater(dataSource.delete('1'), throwsA(isA<ApiException>()));
+      await expectLater(
+        dataSource.delete('1'),
+        throwsA(isA<HttpStatusException>()),
+      );
     });
   });
 }

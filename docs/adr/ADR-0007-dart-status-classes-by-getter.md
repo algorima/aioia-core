@@ -1,0 +1,73 @@
+---
+id: ADR-0007
+status: Accepted
+date: 2026-12-23
+scope:
+  - dart/lib/src/errors/
+  - dart/lib/src/http/crud_http_client.dart
+  - dart/lib/src/data/crud_api.remote_data_source.dart
+supersedes: []
+---
+
+# ADR-0007: Dart 패키지는 TypeScript 오류 계층을 옮기되 4xx·5xx는 하위 타입 대신 getter로 가른다
+
+## Context
+
+ADR-0004는 TypeScript의 오류 계층을, ADR-0005는 상태 코드 오류의 이름(`HttpStatusError`)을 정했다. ADR-0005는 Dart 이름을 정하지 않고 "`Error`를 `Exception`으로 옮기면 `HttpStatusException`이 된다"고만 적었다.
+
+TypeScript는 상태 코드 오류를 `HttpClientError`(4xx)와 `HttpServerError`(5xx)로 나눈다. 나눈 까닭은 두 가지로 알려져 있으나 ADR에는 적혀 있지 않았다.
+
+1. 상태 코드를 보존한 채 5xx만 오류 추적 도구에 보고하도록 타입으로 가른다.
+2. `error.name`이 오류 추적 도구와 분석 이벤트에 남아, 서버 잘못과 요청 잘못이 숫자 없이 갈린다.
+
+Dart로 옮길 때 이 두 까닭을 확인했다.
+
+- 2026-12-23 모바일 소비처 기준, 요청 실패는 상태 코드와 무관하게 모두 예상된 실패로 처리돼 5xx도 보고되지 않는다. 분석 이벤트에 오류 이름을 싣는 곳도 없다.
+- Sentry Dart SDK(8.14.2 `sentry_exception_factory.dart`)는 예외의 `runtimeType`을 타입 이름으로 쓴다. 그러나 5xx만 보고하면 보고되는 상태 코드 오류는 모두 5xx라, 이름이 상태 코드보다 더 알려 주는 것이 없다.
+- Dart 3 패턴(`HttpStatusException(status: >= 500)`)으로 하위 타입 없이 범위를 가를 수 있다(Dart 3.10.9 `dart run`으로 확인).
+- Dart HTTP 라이브러리는 상태 코드 오류를 클래스 하나로 둔다(dio `DioException`의 `badResponse`, Google API 클라이언트 `DetailedApiRequestError`). `package:http`는 상태 코드로 예외를 던지지 않고, `ClientException`은 전송 실패를 뜻한다. Sentry SDK(JavaScript·Dart)는 실패한 요청을 이름 하나로 보고하고, 보고 범위는 상태 코드 범위(기본 500–599)로 정한다.
+
+상태 코드의 경계도 확인했다.
+
+- TypeScript `readApiError`는 500 이상을 `HttpServerError`, 나머지를 모두 `HttpClientError`로 만든다. 0·1xx·3xx도 "요청 잘못"으로 분류된다.
+- Dart SDK의 `HttpClient`는 GET·HEAD의 리다이렉트만 자동으로 따른다(POST는 303만). dio의 IO 어댑터도 이 설정을 넘기므로 POST·PATCH·DELETE의 307·308은 오류로 올라온다.
+- 이전 초안은 상태 코드가 없으면 0을 넣었다. dio의 `Response.statusCode`가 null인 경우는 응답을 코드에서 직접 만든 경우뿐이다.
+
+## 후보
+
+1. **TypeScript처럼 `HttpClientException`·`HttpServerException` 하위 타입을 둔다**
+   - 장점: 두 언어의 이름 대응에 예외가 없다.
+   - 단점: Dart 쪽에서 두 까닭을 쓰는 곳이 없다. 이름만 주고 읽게 한 시험에서 `HttpClientException`이 `dart:io` `HttpClient`의 전송 실패로 읽혔다(맥락 없는 에이전트 1명). 한번 두면 빼는 것은 깨지는 변경이다.
+2. **`HttpStatusException` 하나에 `isClientError`·`isServerError` getter를 둔다**
+   - 장점: 이름 충돌을 따질 필요가 없다. 하위 타입은 필요해지면 깨지지 않게 더할 수 있다.
+   - 단점: 두 언어의 이름 대응에 예외가 하나 생긴다. `on` 절로 5xx만 잡을 수 없다.
+3. **두 언어 모두 오독이 적은 이름(`Http4xx…` 등)으로 바꾼다**
+   - 장점: 이름이 범위를 말한다.
+   - 단점: TypeScript 메이저 변경. 4.0.0·5.0.0에 이은 세 번째 이름 변경이다.
+
+## Decision
+
+후보 2를 고른다.
+
+- 이름은 TypeScript에서 `Error`를 `Exception`으로 옮긴다: `RequestFailedException`(sealed 뿌리), `HttpStatusException`, `NetworkException`. `ResponseContractError`는 `Error`를 상속하고 뿌리 밖에 둔다(ADR-0004).
+- 4xx·5xx는 `HttpStatusException.isClientError`(400–499)·`isServerError`(500–599)로 가른다.
+- 둘 다 아닌 상태(1xx, 3xx, 600 이상)는 요청 잘못이 아니므로 예상된 실패로 숨기지 않는다.
+- 응답 객체는 있는데 상태 코드가 없으면 `CrudHttpClient` 구현체가 `ResponseContractError`를 보고하고 던진다. `HttpStatusException.status`는 null도 0도 아닌 실제 상태 코드다.
+
+## Rationale
+
+- 하위 타입은 나중에 더해도 `on HttpStatusException`을 쓰는 코드가 깨지지 않지만, 지금 두었다가 빼면 깨진다. 쓰는 곳이 없는 지금은 되돌릴 수 있는 쪽을 고른다.
+- 5xx만 보고하는 정책은 상태 코드 범위로 표현할 수 있고, 선례(Sentry SDK)도 그렇게 한다.
+- 0은 HTTP 상태가 아닌데 범위 비교에 조용히 걸린다. 상태 코드가 없는 응답은 서버가 아니라 코드의 결함이므로 결함으로 드러낸다.
+
+## Consequences
+
+- 두 언어의 이름 대응에서 TypeScript `HttpClientError`·`HttpServerError`는 Dart의 getter에 대응한다.
+- 요청 실패를 예상된 실패로 처리하는 소비처는 `isClientError`인 `HttpStatusException`과 `NetworkException`만 예상된 실패로 보고, 나머지 상태 코드 오류는 보고한다.
+- `CrudHttpClient` 구현체는 상태 코드가 없는 응답을 직접 걸러야 한다. 패키지는 이를 강제하지 못한다.
+- TypeScript가 500 미만을 모두 `HttpClientError`로 분류하는 경계는 이 ADR이 바꾸지 않는다. 고치면 `instanceof HttpClientError`의 범위가 바뀐다.
+
+## 재검토 조건
+
+- Dart 소비처가 5xx를 `on` 절로 따로 잡거나, 분석 이벤트에 오류 이름을 실어 서버 잘못과 요청 잘못을 가르게 될 때. 그때 `HttpStatusException` 아래에 하위 타입을 더한다.
+- TypeScript의 상태 코드 경계를 고칠 때. 그때 두 언어의 경계 규칙을 함께 맞춘다.

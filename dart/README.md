@@ -10,7 +10,7 @@ final source = CrudApiRemoteDataSource<StudioDto>(
 );
 ```
 
-요청 실패는 `ApiRequestException`(`ApiException`, `NetworkException`, `InvalidResponseException`)으로 던집니다. 서버 공용 오류 코드 16개는 `ErrorCodes`에 있습니다.
+예상된 요청 실패는 `RequestFailedException`(`HttpStatusException`, `NetworkException`)으로 던지고, 4xx·5xx는 `isClientError`·`isServerError`로 가릅니다. 응답이 계약을 어기면 결함이므로 보고한 뒤 `ResponseContractError`(`Error`)로 던집니다. 서버 공용 오류 코드 16개는 `ErrorCodes`에 있습니다.
 
 ## 개발
 
