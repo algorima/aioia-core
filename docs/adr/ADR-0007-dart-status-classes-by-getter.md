@@ -17,7 +17,7 @@ ADR-0004는 TypeScript의 오류 계층을, ADR-0005는 상태 코드 오류의 
 
 TypeScript는 상태 코드 오류를 `HttpClientError`(4xx)와 `HttpServerError`(5xx)로 나눈다. 나눈 까닭은 ADR에 적혀 있지 않다. 2026-12-23에 확인한 소비처에서 이 구분이 하는 일은 둘이다.
 
-1. 5xx만 오류 추적 도구에 보고하는 판정(`instanceof HttpServerError`).
+1. 5xx만 오류 추적 도구에 보고하는 판정. 웹 소비처의 서버 측 API 클라이언트가 이전 이름(`ServerError`)의 `instanceof`로 가른다.
 2. `error.name`이 오류 추적 도구와 분석 이벤트에 남아, 서버 잘못과 요청 잘못이 숫자 없이 갈린다.
 
 Dart로 옮길 때 이 두 쓰임을 확인했다.
@@ -50,7 +50,7 @@ Dart로 옮길 때 이 두 쓰임을 확인했다.
 후보 2를 고른다.
 
 - 이름은 TypeScript에서 `Error`를 `Exception`으로 옮긴다: `RequestFailedException`(sealed 뿌리), `HttpStatusException`, `NetworkException`. `ResponseContractError`는 `Error`를 상속하고 뿌리 밖에 둔다(ADR-0004).
-- `HttpStatusException`의 필드는 Dart 관례를 따라 `statusCode`·`code`·`message`다. 서버 응답 본문의 `detail`은 `message`로 읽는다. `code`·`message`는 본문에 없으면 null이다.
+- `HttpStatusException`의 필드는 Dart 관례를 따라 `statusCode`·`code`·`message`다. 서버 응답 본문의 `detail`은 `message`로 읽는다. `code`·`message`는 본문에 없거나, 문자열이 아니거나, 빈 문자열이면 null이다.
 - 4xx·5xx는 `HttpStatusException.isClientError`(400–499)·`isServerError`(500–599)로 가른다.
 - 둘 다 아닌 상태(1xx, 3xx, 600 이상)는 하위 분류 없이 `HttpStatusException`이다. 4xx와 달리 요청 잘못이 아니다.
 - 어떤 요청 실패를 보고할지는 패키지가 아니라 앱이 정한다(ADR-0004). 패키지는 앱이 가를 수 있도록 상태 코드와 getter를 준다.
@@ -60,7 +60,7 @@ Dart로 옮길 때 이 두 쓰임을 확인했다.
 
 - 하위 타입은 나중에 더해도 `on HttpStatusException`을 쓰는 코드가 깨지지 않지만, 지금 두었다가 빼면 깨진다. 쓰는 곳이 없는 지금은 되돌릴 수 있는 쪽을 고른다.
 - 5xx만 보고하는 정책은 상태 코드 범위로 표현할 수 있고, 선례(Sentry SDK)도 그렇게 한다.
-- 필드 이름: Dart에서 상태 코드는 `statusCode`(`dart:io`, `package:http` `BaseResponse`, dio `Response`), 예외 메시지는 `message`(SDK `FormatException`·`StateError`, `package:http` `ClientException`, dio `DioException`), 오류 코드는 `code`(Flutter `PlatformException`)다. 서버 응답 필드 이름(`status`·`detail`)을 그대로 쓰는 안과 TypeScript 이름(`errorCode`)을 쓰는 안은 Dart 관례와 어긋나 고르지 않았다. dio와 Google API 클라이언트도 `message`를 null일 수 있게 둔다.
+- 필드 이름: Dart에서 상태 코드는 `statusCode`(`dart:io`, `package:http` `BaseResponse`, dio `Response`), 예외 메시지는 `message`(SDK `FormatException`·`StateError`, `package:http` `ClientException`, dio `DioException`), 오류 코드는 `code`(Flutter `PlatformException`)다. 서버 응답 필드 이름(`status`·`detail`)을 그대로 쓰는 안과 TypeScript 이름(`errorCode`)을 쓰는 안은 고르지 않았다. 상태 코드를 `status`로 두는 곳은 Google API 클라이언트 `DetailedApiRequestError`가 있지만, 위 대표 라이브러리 다수는 `statusCode`다. dio와 Google API 클라이언트도 `message`를 null일 수 있게 둔다.
 - 0은 HTTP 상태가 아닌데 범위 비교에 조용히 걸린다. 상태 코드가 없는 응답은 서버가 아니라 코드의 결함이므로 결함으로 드러낸다.
 
 ## Consequences

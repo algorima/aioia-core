@@ -27,18 +27,16 @@ class HttpStatusException extends RequestFailedException {
   ///
   /// 백엔드는 `{"detail": {"detail": <메시지>, "code": <코드>}}` 중첩 형태와
   /// `{"detail": <메시지>, "code": <코드>}` 최상위 형태(예: 크레딧 충전 409)로
-  /// 오류를 내려 줍니다. 본문의 `detail`은 [message]로 읽고, 해석할 수 없는
-  /// 부분은 null로 둡니다.
+  /// 오류를 내려 줍니다. 본문의 `detail`은 [message]로 읽습니다. 값이 없거나
+  /// 문자열이 아니거나 빈 문자열이면 null로 둡니다.
   factory HttpStatusException.fromResponse(int statusCode, Object? body) {
     String? code;
     String? message;
     if (body is Map<String, dynamic>) {
       final nested = body['detail'];
       final error = nested is Map<String, dynamic> ? nested : body;
-      final rawCode = error['code'];
-      final rawDetail = error['detail'];
-      code = rawCode is String ? rawCode : null;
-      message = rawDetail is String ? rawDetail : null;
+      code = _nonEmptyString(error['code']);
+      message = _nonEmptyString(error['detail']);
     }
     return HttpStatusException(
       statusCode: statusCode,
@@ -55,6 +53,9 @@ class HttpStatusException extends RequestFailedException {
 
   /// 서버가 내려준 오류 메시지(본문의 `detail`). 없으면 null.
   final String? message;
+
+  static String? _nonEmptyString(Object? value) =>
+      value is String && value.isNotEmpty ? value : null;
 
   /// 상태 코드가 400–499인지. 요청이 잘못된 실패입니다.
   bool get isClientError => statusCode >= 400 && statusCode < 500;

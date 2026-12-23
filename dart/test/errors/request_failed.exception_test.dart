@@ -40,6 +40,15 @@ void main() {
       expect(e.message, 'oops');
     });
 
+    test('빈 문자열은 없는 값으로 본다', () {
+      final e = HttpStatusException.fromResponse(500, {
+        'detail': {'detail': '', 'code': ''},
+      });
+
+      expect(e.code, isNull);
+      expect(e.message, isNull);
+    });
+
     test('본문이 객체가 아니면 code와 message를 비운다', () {
       final e = HttpStatusException.fromResponse(502, 'text');
 
