@@ -4,15 +4,15 @@
  * This module provides:
  * - ERROR_CODES: Standardized error codes synced with Python backend
  * - RequestFailedError: root of expected API request failures, with
- *   HttpError (HTTP error response: HttpClientError, HttpServerError) and
+ *   HttpStatusError (HTTP error response: HttpClientError, HttpServerError) and
  *   NetworkError (no response)
  * - ResponseContractError: a broken response contract, a bug outside that root
  *
  * @example
- * import { ERROR_CODES, HttpError, HttpClientError } from '@aioia/core/errors';
+ * import { ERROR_CODES, HttpStatusError, HttpClientError } from '@aioia/core/errors';
  *
  * // Check error code
- * if (error instanceof HttpError && error.hasCode(ERROR_CODES.UNAUTHORIZED)) {
+ * if (error instanceof HttpStatusError && error.hasCode(ERROR_CODES.UNAUTHORIZED)) {
  *   // Handle unauthorized
  * }
  *
@@ -46,7 +46,7 @@ export type { ErrorCode } from "./codes";
 // Error classes
 export {
   RequestFailedError,
-  HttpError,
+  HttpStatusError,
   HttpServerError,
   HttpClientError,
   NetworkError,

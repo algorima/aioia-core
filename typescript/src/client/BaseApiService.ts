@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { INTERNAL_SERVER_ERROR, VALIDATION_ERROR } from "../errors/codes";
 import {
-  HttpError,
+  HttpStatusError,
   HttpClientError,
   ResponseContractError,
   NetworkError,
@@ -221,13 +221,13 @@ export abstract class BaseApiService {
   }
 
   /**
-   * Reads the backend error body into an HttpError. `detail` is read in the
+   * Reads the backend error body into an HttpStatusError. `detail` is read in the
    * shapes of detailSchema and `code` only when it is a string, each on its
    * own. Whatever is missing, such as on a gateway's HTML page, falls back to
    * the status line and INTERNAL_SERVER_ERROR.
    * @param response The raw fetch Response object with an error status.
    */
-  protected async readApiError(response: Response): Promise<HttpError> {
+  protected async readApiError(response: Response): Promise<HttpStatusError> {
     const raw: unknown = await response.json().catch(() => null);
     const body =
       typeof raw === "object" && raw !== null

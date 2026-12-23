@@ -14,7 +14,7 @@
 export {
   ERROR_CODES,
   RequestFailedError,
-  HttpError,
+  HttpStatusError,
   HttpServerError,
   HttpClientError,
   NetworkError,

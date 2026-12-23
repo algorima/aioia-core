@@ -1,5 +1,5 @@
 import {
-  HttpError,
+  HttpStatusError,
   RequestFailedError,
   HttpServerError,
   HttpClientError,
@@ -10,7 +10,7 @@ import {
 
 describe("RequestFailedError hierarchy", () => {
   it("should put HTTP error responses under RequestFailedError", () => {
-    expect(new HttpError("Test", "TEST_CODE", 400)).toBeInstanceOf(
+    expect(new HttpStatusError("Test", "TEST_CODE", 400)).toBeInstanceOf(
       RequestFailedError,
     );
     expect(new HttpClientError("Test", "TEST_CODE")).toBeInstanceOf(
@@ -21,11 +21,11 @@ describe("RequestFailedError hierarchy", () => {
     );
   });
 
-  it("should put NetworkError under RequestFailedError but not HttpError", () => {
+  it("should put NetworkError under RequestFailedError but not HttpStatusError", () => {
     const network = new NetworkError("Network request failed");
 
     expect(network).toBeInstanceOf(RequestFailedError);
-    expect(network).not.toBeInstanceOf(HttpError);
+    expect(network).not.toBeInstanceOf(HttpStatusError);
   });
 
   it("should keep ResponseContractError, a bug, out of RequestFailedError", () => {
@@ -57,9 +57,9 @@ describe("RequestFailedError hierarchy", () => {
   });
 });
 
-describe("HttpError", () => {
+describe("HttpStatusError", () => {
   it("should create error with correct properties", () => {
-    const error = new HttpError(
+    const error = new HttpStatusError(
       "Resource not found",
       "RESOURCE_NOT_FOUND",
       404,
@@ -68,25 +68,25 @@ describe("HttpError", () => {
     expect(error.message).toBe("Resource not found");
     expect(error.errorCode).toBe("RESOURCE_NOT_FOUND");
     expect(error.statusCode).toBe(404);
-    expect(error.name).toBe("HttpError");
+    expect(error.name).toBe("HttpStatusError");
   });
 
   it("should be instanceof Error", () => {
-    const error = new HttpError("Test", "TEST_CODE", 400);
+    const error = new HttpStatusError("Test", "TEST_CODE", 400);
 
     expect(error).toBeInstanceOf(Error);
-    expect(error).toBeInstanceOf(HttpError);
+    expect(error).toBeInstanceOf(HttpStatusError);
   });
 
   describe("hasCode", () => {
     it("should return true for matching code", () => {
-      const error = new HttpError("Test", ERROR_CODES.UNAUTHORIZED, 401);
+      const error = new HttpStatusError("Test", ERROR_CODES.UNAUTHORIZED, 401);
 
       expect(error.hasCode(ERROR_CODES.UNAUTHORIZED)).toBe(true);
     });
 
     it("should return false for non-matching code", () => {
-      const error = new HttpError("Test", ERROR_CODES.UNAUTHORIZED, 401);
+      const error = new HttpStatusError("Test", ERROR_CODES.UNAUTHORIZED, 401);
 
       expect(error.hasCode(ERROR_CODES.FORBIDDEN)).toBe(false);
     });
@@ -94,7 +94,11 @@ describe("HttpError", () => {
 
   describe("toJSON", () => {
     it("should serialize to RFC 9457 format", () => {
-      const error = new HttpError("Invalid input", "VALIDATION_ERROR", 422);
+      const error = new HttpStatusError(
+        "Invalid input",
+        "VALIDATION_ERROR",
+        422,
+      );
 
       expect(error.toJSON()).toEqual({
         status: 422,
@@ -123,10 +127,10 @@ describe("HttpServerError", () => {
     expect(error.statusCode).toBe(503);
   });
 
-  it("should be instanceof HttpError", () => {
+  it("should be instanceof HttpStatusError", () => {
     const error = new HttpServerError("Test", "TEST_CODE");
 
-    expect(error).toBeInstanceOf(HttpError);
+    expect(error).toBeInstanceOf(HttpStatusError);
     expect(error).toBeInstanceOf(HttpServerError);
   });
 
@@ -155,10 +159,10 @@ describe("HttpClientError", () => {
     expect(error.statusCode).toBe(404);
   });
 
-  it("should be instanceof HttpError", () => {
+  it("should be instanceof HttpStatusError", () => {
     const error = new HttpClientError("Test", "TEST_CODE");
 
-    expect(error).toBeInstanceOf(HttpError);
+    expect(error).toBeInstanceOf(HttpStatusError);
     expect(error).toBeInstanceOf(HttpClientError);
   });
 
