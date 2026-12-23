@@ -5,6 +5,7 @@ import {
   ResponseContractError,
   NetworkError,
   HttpServerError,
+  HttpStatusError,
 } from "../errors";
 
 class TestApiService extends BaseApiService {
@@ -182,6 +183,23 @@ describe("BaseApiService.request", () => {
         message: "Database failed",
         errorCode: ERROR_CODES.DATABASE_ERROR,
         statusCode: 500,
+      });
+    });
+
+    it("should read a status outside 4xx and 5xx into a plain HttpStatusError", async () => {
+      fetchMock.mockResolvedValue(
+        new Response("", { status: 300, statusText: "Multiple Choices" }),
+      );
+
+      const error = await service.request(URL).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(HttpStatusError);
+      expect(error).not.toBeInstanceOf(HttpClientError);
+      expect(error).not.toBeInstanceOf(HttpServerError);
+      expect(error).toMatchObject({
+        name: "HttpStatusError",
+        message: "300 Multiple Choices",
+        statusCode: 300,
       });
     });
 
