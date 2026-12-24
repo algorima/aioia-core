@@ -1,5 +1,5 @@
 ---
-id: ADR-0006
+id: ADR-0008
 status: Accepted
 date: 2026-12-22
 scope:
@@ -12,7 +12,7 @@ scope:
 supersedes: []
 ---
 
-# ADR-0006: Dart 패키지는 release-please의 릴리스 PR로 버전을 올리고 `dart-v<버전>` 태그로 pub.dev에 올린다
+# ADR-0008: Dart 패키지는 release-please의 릴리스 PR로 버전을 올리고 `dart-v<버전>` 태그로 pub.dev에 올린다
 
 ## Context
 

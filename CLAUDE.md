@@ -56,7 +56,7 @@ Dart 코드를 수정한 후에는 **반드시** `dart/` 디렉토리에서 다�
 ## 릴리즈
 
 - 자동화: main push 시 Conventional Commits 규약에 따라 semantic-release로 자동 버전 관리 및 배포 (Python, TypeScript)
-- Dart: release-please가 `dart/` 커밋으로 릴리스 PR을 열고, 그 PR을 머지하면 `dart-v<버전>` 태그가 생겨 pub.dev에 게시된다. 버전·`CHANGELOG.md`·태그는 손으로 고치지 않는다 (ADR-0006)
+- Dart: release-please가 `dart/` 커밋으로 릴리스 PR을 열고, 그 PR을 머지하면 `dart-v<버전>` 태그가 생겨 pub.dev에 게시된다. 버전·`CHANGELOG.md`·태그는 손으로 고치지 않는다 (ADR-0008)
 
 ## 외부 기여
 
