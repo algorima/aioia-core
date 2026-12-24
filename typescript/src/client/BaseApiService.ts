@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { INTERNAL_SERVER_ERROR, VALIDATION_ERROR } from "../errors/codes";
+import { VALIDATION_ERROR } from "../errors/codes";
 import {
   HttpStatusError,
   HttpClientError,
@@ -205,7 +205,8 @@ export abstract class BaseApiService {
 
   /**
    * Handles an error status. The default reads the backend error body into a
-   * HttpServerError (5xx) or HttpClientError (anything else).
+   * HttpServerError (5xx), HttpClientError (4xx), or a plain HttpStatusError
+   * (any other status, such as an unfollowed 3xx).
    * Subclasses override it for environment-specific handling such as token
    * refresh, and can reuse readApiError. An override must throw an
    * RequestFailedError subtype for a failed request; request does not wrap what
@@ -224,7 +225,7 @@ export abstract class BaseApiService {
    * Reads the backend error body into an HttpStatusError. `detail` is read in the
    * shapes of detailSchema and `code` only when it is a string, each on its
    * own. Whatever is missing, such as on a gateway's HTML page, falls back to
-   * the status line and INTERNAL_SERVER_ERROR.
+   * the status line and an undefined code.
    * @param response The raw fetch Response object with an error status.
    */
   protected async readApiError(response: Response): Promise<HttpStatusError> {
@@ -249,10 +250,14 @@ export abstract class BaseApiService {
 
     const finalMessage =
       message || `${response.status} ${response.statusText}`.trim();
-    const finalCode = code || INTERNAL_SERVER_ERROR;
 
-    return response.status >= 500
-      ? new HttpServerError(finalMessage, finalCode, response.status)
-      : new HttpClientError(finalMessage, finalCode, response.status);
+    const { status } = response;
+    if (status >= 500 && status < 600) {
+      return new HttpServerError(finalMessage, code, status);
+    }
+    if (status >= 400 && status < 500) {
+      return new HttpClientError(finalMessage, code, status);
+    }
+    return new HttpStatusError(finalMessage, code, status);
   }
 }
