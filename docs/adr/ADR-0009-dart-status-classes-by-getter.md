@@ -66,7 +66,7 @@ Dart로 옮길 때 이 두 쓰임을 확인했다.
 ## Consequences
 
 - 두 언어의 이름 대응에서 TypeScript `HttpServerError`는 `isServerError`에, `HttpClientError`는 `isClientError`에 대응하고 범위(500–599, 400–499)도 같다. 그 밖의 상태는 TypeScript `HttpStatusError`, Dart `HttpStatusException`이다.
-- 필드 이름은 TypeScript와 `statusCode`·`code`·`message`로 같다. 빈 값의 처리는 다르다. TypeScript는 코드가 없으면 `undefined`로 두되 빈 문자열은 그대로 두고, 메시지가 없거나 비면 상태 줄로 채운다. Dart는 둘 다 null로 둔다.
+- 필드 이름은 TypeScript와 `statusCode`·`code`·`message`로 같다. 빈 값의 처리는 다르다. TypeScript는 코드가 없으면 `undefined`로 두되 빈 문자열은 그대로 두고, 메시지가 없거나 비면 상태 줄로 채운다. Dart는 둘 다 null로 둔다. FastAPI 기본 422처럼 `detail`이 검증 오류 목록이면 TypeScript는 각 `msg`를 이어 메시지로, `VALIDATION_ERROR`를 코드로 쓰고(ADR-0007), Dart는 목록을 읽지 않아 둘 다 null이다.
 - 앱은 보고 정책을 상태 코드로 표현한다. 예: 5xx만 보고하면 `isServerError`, 요청 잘못이 아닌 상태 코드 오류를 모두 보고하면 `!isClientError`.
 - `CrudHttpClient` 구현체는 상태 코드가 없는 응답을 직접 걸러야 한다. 패키지는 이를 강제하지 못한다.
 
