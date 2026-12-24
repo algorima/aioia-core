@@ -1,0 +1,44 @@
+name: Dart CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    paths:
+      - "dart/**"
+      - "python/aioia_core/errors/**"
+      - "typescript/src/errors/**"
+      - ".github/workflows/**"
+
+jobs:
+  dart-ci:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: "3.8"
+
+      - name: Install Dependencies
+        run: dart pub get
+        working-directory: dart
+
+      - name: Check Format
+        run: dart format --output=none --set-exit-if-changed .
+        working-directory: dart
+
+      - name: Analyze
+        run: dart analyze --fatal-infos
+        working-directory: dart
+
+      # 오류 코드 세 벌(Python, TypeScript, Dart)이 같은지도 이 테스트가 본다.
+      - name: Test
+        run: dart test
+        working-directory: dart
+
+      - name: Publish (dry-run)
+        run: dart pub publish --dry-run
+        working-directory: dart

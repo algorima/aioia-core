@@ -36,6 +36,12 @@ TypeScript 코드를 수정한 후에는 **반드시** `typescript/` 디렉토�
 3. `npm run type-check` - TypeScript 타입 검사
 4. `npm test` - 테스트 실행
 
+### Dart
+Dart 코드를 수정한 후에는 **반드시** `dart/` 디렉토리에서 다음 명령을 실행하세요:
+1. `dart format .` - 코드 포맷팅
+2. `dart analyze --fatal-infos` - 정적 분석
+3. `dart test` - 테스트 실행
+
 ## Python
 
 - SQLAlchemy Enum: `name="snake_case"` 명시
@@ -45,10 +51,12 @@ TypeScript 코드를 수정한 후에는 **반드시** `typescript/` 디렉토�
 
 - Python: `snake_case.py`, `PascalCase`, `snake_case()`
 - TypeScript: `PascalCase.ts`, `camelCase()`, `index.ts`
+- Dart: `snake_case.dart`, `PascalCase`, `camelCase()`
 
 ## 릴리즈
 
-- 자동화: main push 시 Conventional Commits 규약에 따라 semantic-release로 자동 버전 관리 및 배포
+- 자동화: main push 시 Conventional Commits 규약에 따라 semantic-release로 자동 버전 관리 및 배포 (Python, TypeScript)
+- Dart: release-please가 `dart/` 커밋으로 릴리스 PR을 열고, 그 PR을 머지하면 `dart-v<버전>` 태그가 생겨 pub.dev에 게시된다. 버전·`CHANGELOG.md`·태그는 손으로 고치지 않는다 (ADR-0008)
 
 ## 외부 기여
 

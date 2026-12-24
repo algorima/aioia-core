@@ -1,0 +1,37 @@
+name: Release Dart (release-please)
+
+# main의 dart/ 커밋으로 릴리스 PR을 열고, 그 PR이 머지되면 `dart-v<버전>` 태그를 만든다.
+# 게시는 태그 push가 시작하는 publish-dart.yml이 한다.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "dart/**"
+      - "release-please-config.json"
+      - ".release-please-manifest.json"
+      - ".github/workflows/release-please-dart.yml"
+
+permissions: {}
+
+concurrency:
+  group: release-please-dart
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+
+    steps:
+      # GITHUB_TOKEN으로 만든 태그는 publish-dart.yml을 시작하지 않으므로 App 토큰을 쓴다.
+      # 비밀 키를 다루는 작업이라 액션을 SHA로 고정한다.
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: app-token
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+        with:
+          token: ${{ steps.app-token.outputs.token }}
