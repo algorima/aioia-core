@@ -66,7 +66,7 @@ describe("HttpStatusError", () => {
     );
 
     expect(error.message).toBe("Resource not found");
-    expect(error.errorCode).toBe("RESOURCE_NOT_FOUND");
+    expect(error.code).toBe("RESOURCE_NOT_FOUND");
     expect(error.statusCode).toBe(404);
     expect(error.name).toBe("HttpStatusError");
   });
@@ -89,6 +89,26 @@ describe("HttpStatusError", () => {
       const error = new HttpStatusError("Test", ERROR_CODES.UNAUTHORIZED, 401);
 
       expect(error.hasCode(ERROR_CODES.FORBIDDEN)).toBe(false);
+    });
+
+    it("should return false when the response carried no code", () => {
+      const error = new HttpStatusError(
+        "413 Payload Too Large",
+        undefined,
+        413,
+      );
+
+      expect(error.code).toBeUndefined();
+      expect(error.hasCode(ERROR_CODES.INTERNAL_SERVER_ERROR)).toBe(false);
+    });
+  });
+
+  it("should leave code out of toJSON when the response carried none", () => {
+    const error = new HttpStatusError("502 Bad Gateway", undefined, 502);
+
+    expect(JSON.parse(JSON.stringify(error))).toEqual({
+      status: 502,
+      detail: "502 Bad Gateway",
     });
   });
 
