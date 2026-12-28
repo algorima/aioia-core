@@ -1,4 +1,5 @@
 import inspect
+import json
 import tempfile
 import time
 import unittest
@@ -7,7 +8,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from jose import jwt
 from sqlalchemy import create_engine
@@ -15,7 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from aioia_core.auth import UserInfo, UserRole
-from aioia_core.errors import FORBIDDEN, INVALID_TOKEN
+from aioia_core.errors import FORBIDDEN, INVALID_QUERY_PARAMS, INVALID_TOKEN
 from aioia_core.fastapi import BaseCrudRouter
 from aioia_core.testing.crud_fixtures import (
     Base,
@@ -1204,6 +1205,270 @@ class TestJwtOptionStartupValidation(JwtValidationTestCase):
             parameters["manager_factory"].kind,
             inspect.Parameter.POSITIONAL_OR_KEYWORD,
         )
+
+
+class ListQueryAllowListTestCase(JwtValidationTestCase):
+    """Base for tests that send filters and sorting to the list endpoint."""
+
+    def setUp(self):
+        super().setUp()
+        self.headers = {"Authorization": f"Bearer {make_jwt()}"}
+
+    def seed(self, client: TestClient) -> None:
+        """Create three items whose ``value`` differs."""
+        for name, value in (("alpha", 10), ("beta", 20), ("charlie", 30)):
+            resp = client.post(
+                "/test-items",
+                json={"name": name, "value": value},
+                headers=self.headers,
+            )
+            self.assertEqual(resp.status_code, 201, resp.text)
+
+    def list_items(self, client: TestClient, **params: Any) -> Any:
+        """Call the list endpoint; ``filters`` and ``sort`` are JSON-encoded."""
+        query = {key: json.dumps(value) for key, value in params.items()}
+        return client.get("/test-items", params=query, headers=self.headers)
+
+    def assert_refused(self, resp: Any, *mentions: str) -> None:
+        """The query is refused with the standard 400 INVALID_QUERY_PARAMS error."""
+        self.assertEqual(resp.status_code, 400, resp.text)
+        detail = resp.json()["detail"]
+        self.assertEqual(detail["code"], INVALID_QUERY_PARAMS)
+        for text in mentions:
+            self.assertIn(text, detail["detail"])
+
+
+class TestListQueryAllowListDefaults(ListQueryAllowListTestCase):
+    """With no allow list passed, the list endpoint takes any field, as before."""
+
+    def test_any_field_can_be_filtered_and_sorted(self):
+        """Not passing the options leaves filtering and sorting unrestricted."""
+        client = self.build_client()
+        self.seed(client)
+
+        resp = self.list_items(
+            client,
+            filters=[{"field": "value", "operator": "eq", "value": 20}],
+            sort=[["value", "desc"]],
+        )
+
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertEqual([item["name"] for item in resp.json()["data"]], ["beta"])
+
+    def test_options_default_to_none(self):
+        """Not passing the options leaves both unset."""
+        router = self.build_router()
+        self.assertIsNone(router.filterable_fields)
+        self.assertIsNone(router.sortable_fields)
+
+
+class TestFilterableFields(ListQueryAllowListTestCase):
+    """``filterable_fields`` names the only fields a client may filter by."""
+
+    def setUp(self):
+        super().setUp()
+        self.client = self.build_client(filterable_fields=["name", "created_at"])
+        self.seed(self.client)
+
+    def test_listed_field_is_filtered(self):
+        """A filter on a listed field works as before."""
+        resp = self.list_items(
+            self.client, filters=[{"field": "name", "operator": "eq", "value": "beta"}]
+        )
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertEqual([item["name"] for item in resp.json()["data"]], ["beta"])
+
+    def test_unlisted_field_is_refused(self):
+        """A filter on any other field is refused before the repository runs."""
+        resp = self.list_items(
+            self.client, filters=[{"field": "value", "operator": "eq", "value": 20}]
+        )
+        self.assert_refused(resp, "value")
+
+    def test_unknown_field_is_refused_like_an_unlisted_one(self):
+        """The answer does not tell an existing column from a missing one."""
+        resp = self.list_items(
+            self.client, filters=[{"field": "no_such", "operator": "eq", "value": 1}]
+        )
+        self.assert_refused(resp, "no_such")
+
+    def test_camel_case_field_is_matched_after_conversion(self):
+        """The allow list is written in snake_case; clients send camelCase."""
+        resp = self.list_items(
+            self.client, filters=[{"field": "createdAt", "operator": "nnull"}]
+        )
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertEqual(resp.json()["total"], 3)
+
+    def test_unlisted_field_inside_groups_is_refused(self):
+        """An ``or``/``and`` group cannot carry an unlisted field, however deep."""
+        unlisted = {"field": "value", "operator": "eq", "value": 20}
+        listed = {"field": "name", "operator": "eq", "value": "alpha"}
+        for filters in (
+            [{"operator": "or", "value": [listed, unlisted]}],
+            [{"operator": "and", "value": [{"operator": "or", "value": [unlisted]}]}],
+        ):
+            with self.subTest(filters=filters):
+                self.assert_refused(
+                    self.list_items(self.client, filters=filters), "value"
+                )
+
+    def test_listed_fields_inside_a_group_are_filtered(self):
+        """A group made of listed fields works as before."""
+        resp = self.list_items(
+            self.client,
+            filters=[
+                {
+                    "operator": "or",
+                    "value": [
+                        {"field": "name", "operator": "eq", "value": "alpha"},
+                        {"field": "name", "operator": "eq", "value": "charlie"},
+                    ],
+                }
+            ],
+        )
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertEqual(resp.json()["total"], 2)
+
+    def test_malformed_filter_is_refused(self):
+        """What is neither a field condition nor a group cannot pass unchecked."""
+        for filters in (
+            ["name"],
+            [{"value": "x"}],
+            [{"field": 1, "operator": "eq", "value": 1}],
+            [{"operator": "or", "value": {"field": "value", "operator": "null"}}],
+            [{"operator": "or"}],
+        ):
+            with self.subTest(filters=filters):
+                self.assert_refused(self.list_items(self.client, filters=filters))
+
+    def test_sorting_is_not_restricted_by_filterable_fields(self):
+        """Each option restricts its own query key only."""
+        resp = self.list_items(self.client, sort=[["value", "desc"]])
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertEqual(resp.json()["data"][0]["name"], "charlie")
+
+    def test_no_filter_and_empty_filter_are_accepted(self):
+        """The allow list only looks at fields a client names."""
+        self.assertEqual(self.list_items(self.client).status_code, 200)
+        self.assertEqual(self.list_items(self.client, filters=[]).status_code, 200)
+
+
+class TestSortableFields(ListQueryAllowListTestCase):
+    """``sortable_fields`` names the only fields a client may sort by."""
+
+    def setUp(self):
+        super().setUp()
+        self.client = self.build_client(sortable_fields=["created_at", "name"])
+        self.seed(self.client)
+
+    def test_listed_field_is_sorted(self):
+        """Sorting by a listed field works as before, camelCase included."""
+        resp = self.list_items(self.client, sort=[["name", "desc"]])
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertEqual(resp.json()["data"][0]["name"], "charlie")
+        resp = self.list_items(self.client, sort=[["createdAt", "asc"]])
+        self.assertEqual(resp.status_code, 200, resp.text)
+
+    def test_unlisted_field_is_refused(self):
+        """One unlisted field refuses the whole sort."""
+        resp = self.list_items(self.client, sort=[["name", "asc"], ["value", "desc"]])
+        self.assert_refused(resp, "value")
+
+    def test_filtering_is_not_restricted_by_sortable_fields(self):
+        """Each option restricts its own query key only."""
+        resp = self.list_items(
+            self.client, filters=[{"field": "value", "operator": "eq", "value": 20}]
+        )
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertEqual(resp.json()["total"], 1)
+
+
+class TestEmptyAllowLists(ListQueryAllowListTestCase):
+    """An empty allow list allows no field; it is not the same as no allow list."""
+
+    def setUp(self):
+        super().setUp()
+        self.client = self.build_client(filterable_fields=[], sortable_fields=[])
+        self.seed(self.client)
+
+    def test_every_field_is_refused(self):
+        """Any filter and any sort is refused."""
+        self.assert_refused(
+            self.list_items(self.client, filters=[{"field": "id", "operator": "null"}])
+        )
+        self.assert_refused(self.list_items(self.client, sort=[["id", "asc"]]))
+
+    def test_plain_listing_still_works(self):
+        """A request that names no field is served."""
+        resp = self.list_items(self.client)
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertEqual(resp.json()["total"], 3)
+
+
+class TestAllowListStartupValidation(ListQueryAllowListTestCase):
+    """The allow lists are checked when the router is built."""
+
+    def test_options_are_stored_as_sets(self):
+        """The configured fields are readable on the router."""
+        router = self.build_router(
+            filterable_fields=["name", "name"], sortable_fields=("created_at",)
+        )
+        self.assertEqual(router.filterable_fields, frozenset({"name"}))
+        self.assertEqual(router.sortable_fields, frozenset({"created_at"}))
+
+    def test_bare_string_raises_error(self):
+        """A string would be read as a list of its characters."""
+        for option in ("filterable_fields", "sortable_fields"):
+            with self.subTest(option=option):
+                with self.assertRaises(ValueError) as context:
+                    self.build_router(**{option: "name"})
+                self.assertIn(option, str(context.exception))
+
+    def test_non_string_or_empty_field_raises_error(self):
+        """Every entry is a non-empty field name."""
+        for fields in ([1], [""], [None], ["name", ""]):
+            with self.subTest(fields=fields):
+                with self.assertRaises(ValueError) as context:
+                    self.build_router(filterable_fields=fields)
+                self.assertIn("filterable_fields", str(context.exception))
+
+    def test_camel_case_field_raises_error(self):
+        """Fields are compared in snake_case, so a camelCase entry never matches."""
+        with self.assertRaises(ValueError) as context:
+            self.build_router(sortable_fields=["createdAt"])
+        self.assertIn("created_at", str(context.exception))
+
+    def test_options_are_keyword_only_and_default_to_none(self):
+        """The options cannot take the place of a positional argument."""
+        parameters = inspect.signature(BaseCrudRouter.__init__).parameters
+        for name in ("filterable_fields", "sortable_fields"):
+            with self.subTest(option=name):
+                self.assertEqual(parameters[name].kind, inspect.Parameter.KEYWORD_ONLY)
+                self.assertIsNone(parameters[name].default)
+
+
+class TestAllowListInCustomListRoute(ListQueryAllowListTestCase):
+    """A subclass that parses the query itself gets the same check."""
+
+    def test_parse_query_params_refuses_unlisted_fields(self):
+        """``_parse_query_params`` is where a custom list route meets the check."""
+        router = self.build_router(filterable_fields=["name"], sortable_fields=["name"])
+
+        sort, filters = router._parse_query_params(
+            '[["name","asc"]]', '[{"field":"name","operator":"null"}]'
+        )
+        self.assertEqual(sort, [("name", "asc")])
+        self.assertEqual(filters, [{"field": "name", "operator": "null"}])
+
+        for sort_param, filters_param in (
+            ('[["value","asc"]]', None),
+            (None, '[{"field":"value","operator":"null"}]'),
+        ):
+            with self.subTest(sort=sort_param, filters=filters_param):
+                with self.assertRaises(HTTPException) as context:
+                    router._parse_query_params(sort_param, filters_param)
+                self.assertEqual(context.exception.status_code, 400)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 import json
 import warnings
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from datetime import datetime, timezone
 from typing import Any, Generic, TypeVar, cast
 
@@ -73,6 +73,70 @@ def _validate_jwt_option(name: str, value: str | None) -> None:
         raise ValueError(f"{name} must be a non-empty string when provided.")
 
 
+def _validate_allowed_fields(
+    name: str, fields: Collection[str] | None
+) -> frozenset[str] | None:
+    """Turn an allow list option into a set, refusing what cannot be meant.
+
+    None means the option is off. An empty collection is a valid allow list that
+    allows no field.
+
+    Raises:
+        ValueError: ``fields`` is a bare string (it would be read as a list of
+            its characters) or is not a collection, or an entry is not a
+            non-empty snake_case string. Client fields are compared after
+            ``decamelize``, so a camelCase entry would never match.
+    """
+    if fields is None:
+        return None
+    if isinstance(fields, (str, bytes)) or not isinstance(fields, Collection):
+        raise ValueError(f"{name} must be a collection of field names, not {fields!r}.")
+    for field in fields:
+        if not isinstance(field, str) or not field:
+            raise ValueError(f"{name} must contain non-empty strings, got {field!r}.")
+        if decamelize(field) != field:
+            raise ValueError(
+                f"{name} must name fields in snake_case: "
+                f"use {decamelize(field)!r} instead of {field!r}."
+            )
+    return frozenset(fields)
+
+
+def _invalid_query(message: str) -> HTTPException:
+    """Build the 400 error a refused ``sort`` or ``filters`` parameter gets."""
+    return HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail={"detail": message, "code": INVALID_QUERY_PARAMS},
+    )
+
+
+def _ensure_filters_allowed(filters: Any, allowed: frozenset[str]) -> None:
+    """Refuse parsed ``filters`` that name a field outside ``allowed``.
+
+    Walks ``or``/``and`` groups to any depth. An item that is neither a field
+    condition nor a group is refused too: the repository decides what to do with
+    it, so it cannot pass as checked.
+
+    Raises:
+        HTTPException: 400 with ``INVALID_QUERY_PARAMS``.
+    """
+    if not isinstance(filters, list):
+        raise _invalid_query("A filter group's 'value' must be a list of filters.")
+    for item in filters:
+        if not isinstance(item, dict):
+            raise _invalid_query("Each filter must be an object.")
+        if "field" in item:
+            field = item["field"]
+            if not isinstance(field, str):
+                raise _invalid_query("A filter's 'field' must be a string.")
+            if decamelize(field) not in allowed:
+                raise _invalid_query(f"Filtering by '{field}' is not allowed.")
+        elif "operator" in item:
+            _ensure_filters_allowed(item.get("value"), allowed)
+        else:
+            raise _invalid_query("Each filter needs a 'field' or an 'operator'.")
+
+
 class PaginatedResponse(BaseModel, Generic[ModelType]):
     """Generic paginated response model"""
 
@@ -141,6 +205,8 @@ class BaseCrudRouter(
         *,
         jwt_audience: str | None = None,
         jwt_accepted_token_type: str | None = None,
+        filterable_fields: Collection[str] | None = None,
+        sortable_fields: Collection[str] | None = None,
     ):
         """
         Initialize the CRUD router with concrete schema types and admin authentication.
@@ -170,6 +236,16 @@ class BaseCrudRouter(
                 accepted value in both. A token that carries neither claim is
                 still accepted. Any other claim name is not read. None (default)
                 does not look at either claim.
+            filterable_fields: The only fields a client may name in the
+                ``filters`` query parameter, in snake_case. A filter on any
+                other field, at any depth of ``or``/``and`` groups, gets 400
+                with ``INVALID_QUERY_PARAMS``, and so does an item that is
+                neither a field condition nor a group. An empty collection
+                refuses every filter. None (default) does not check, so a
+                client can filter by every column of the repository's model,
+                including columns the response schema leaves out.
+            sortable_fields: The same for the ``sort`` query parameter. The two
+                options are independent.
         """
         # Handle backwards compatibility
         if manager_factory is not None and repository_factory is None:
@@ -206,6 +282,12 @@ class BaseCrudRouter(
         self.jwt_secret_key = jwt_secret_key
         self.jwt_audience = jwt_audience
         self.jwt_accepted_token_type = jwt_accepted_token_type
+        self.filterable_fields = _validate_allowed_fields(
+            "filterable_fields", filterable_fields
+        )
+        self.sortable_fields = _validate_allowed_fields(
+            "sortable_fields", sortable_fields
+        )
         self.resource_name = resource_name
         self.router = APIRouter(tags=list(tags))
 
@@ -637,7 +719,17 @@ class BaseCrudRouter(
     def _parse_query_params(
         self, sort_param: str | None, filters_param: str | None
     ) -> tuple[list | None, list | None]:
-        """Parse and validate query parameters"""
+        """Parse and validate query parameters.
+
+        Field names come back in snake_case. When ``filterable_fields`` or
+        ``sortable_fields`` is set, a field outside it is refused here, so a
+        subclass that defines its own list route gets the check by calling this
+        method.
+
+        Raises:
+            HTTPException: 400 with ``INVALID_QUERY_PARAMS`` when a parameter is
+                malformed or names a field that is not allowed.
+        """
         sort_list = None
         filter_list = None
 
@@ -673,6 +765,11 @@ class BaseCrudRouter(
 
             sort_list = [(decamelize(s[0]), s[1]) for s in sort_data]
 
+            if self.sortable_fields is not None:
+                for field, _ in sort_list:
+                    if field not in self.sortable_fields:
+                        raise _invalid_query(f"Sorting by '{field}' is not allowed.")
+
         if filters_param:
             try:
                 filter_data = json.loads(filters_param)
@@ -693,6 +790,9 @@ class BaseCrudRouter(
                         "code": INVALID_QUERY_PARAMS,
                     },
                 )
+
+            if self.filterable_fields is not None:
+                _ensure_filters_allowed(filter_data, self.filterable_fields)
 
             filter_list = self._decamelize_filter_fields(filter_data)
 

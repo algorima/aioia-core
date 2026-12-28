@@ -82,6 +82,28 @@ const { data, total } = await repo.getList({
 
 응답은 `{"data": [...], "total": N}`입니다. `sort`와 `filters`의 필드명은 camelCase로 보내면 서버가 snake_case로 변환합니다. 목록 라우트를 직접 정의할 때도 같은 쿼리 키를 받아야 클라이언트와 호환됩니다.
 
+### 필터·정렬을 받을 필드 (Python)
+
+기본으로 `BaseCrudRouter`는 `filters`와 `sort`에 적힌 필드를 검사하지 않습니다. 저장소 모델의 모든 컬럼이 대상이고, 응답 스키마에서 뺀 컬럼도 결과 수와 순서로 값이 드러납니다. 관리자가 아닌 호출자에게 목록을 열 때는 아래 키워드 전용 옵션으로 받을 필드를 정하세요.
+
+| 옵션 | 효과 |
+|---|---|
+| `filterable_fields` | `filters`에 쓸 수 있는 필드. 그 밖의 필드는 `or`/`and` 그룹 안에 있어도 400 (`INVALID_QUERY_PARAMS`) |
+| `sortable_fields` | `sort`에 쓸 수 있는 필드. 그 밖의 필드는 400 (`INVALID_QUERY_PARAMS`) |
+
+```python
+router = BaseCrudRouter(
+    ...,
+    filterable_fields=["status", "created_at"],
+    sortable_fields=["created_at"],
+)
+```
+
+- 필드 이름은 snake_case로 적습니다. 클라이언트가 보낸 camelCase 이름은 변환한 뒤 비교합니다.
+- 두 옵션은 독립입니다. `None`(기본값)은 검사하지 않고, 빈 목록은 어떤 필드도 받지 않습니다.
+- 목록 라우트를 직접 정의할 때는 `self._parse_query_params(sort, filters)`로 쿼리를 읽어야 이 검사를 받습니다. 서버가 거는 조건(소유자 등)은 그 결과에 더하세요.
+- 근거와 후보: [ADR-0010](docs/adr/ADR-0010-base-crud-router-list-query-allow-lists.md)
+
 ## 토큰 검증 옵션 (Python)
 
 `BaseCrudRouter`는 `Authorization: Bearer` JWT(HS256)를 검증합니다. 받아들일 토큰의 대상과 종류는 아래 키워드 전용 옵션으로 정합니다. 둘 다 기본값이 `None`이고, 넘기지 않으면 서명·만료·`sub`만 검사합니다.
