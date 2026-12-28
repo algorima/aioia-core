@@ -1,4 +1,5 @@
 import inspect
+import json
 import tempfile
 import time
 import unittest
@@ -7,7 +8,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from jose import jwt
 from sqlalchemy import create_engine
@@ -15,8 +16,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from aioia_core.auth import UserInfo, UserRole
-from aioia_core.errors import FORBIDDEN, INVALID_TOKEN
-from aioia_core.fastapi import BaseCrudRouter
+from aioia_core.errors import FORBIDDEN, INVALID_QUERY_PARAMS, INVALID_TOKEN
+from aioia_core.fastapi import ANY_QUERY_FIELD, BaseCrudRouter
 from aioia_core.testing.crud_fixtures import (
     Base,
     TestCreate,
@@ -436,6 +437,124 @@ class TestBaseCrudRouter(unittest.TestCase):
         assert data is not None
         self.assertEqual(len(data), 1)
         self.assertEqual(data[0]["createdAt"], created_item_time)
+
+
+class TestParseQueryParamsAllowedFields(unittest.TestCase):
+    """The caller of _parse_query_params declares which fields a client may name."""
+
+    ALLOWED = frozenset({"name", "created_at"})
+
+    def setUp(self):
+        engine = create_engine("sqlite:///:memory:")
+        self.addCleanup(engine.dispose)
+        session_factory = sessionmaker(bind=engine)
+        self.router = BaseCrudRouter[TestModel, TestCreate, TestUpdate, TestRepository](
+            model_class=TestModel,
+            create_schema=TestCreate,
+            update_schema=TestUpdate,
+            db_session_factory=session_factory,
+            repository_factory=TestRepositoryFactory(
+                repository_class=TestRepository, db_session_factory=session_factory
+            ),
+            user_info_provider=None,
+            jwt_secret_key=None,
+            resource_name="test-items",
+            tags=["TestItems"],
+        )
+
+    def parse(self, sort: Any = None, filters: Any = None, **kwargs: Any):
+        """Call the parser with JSON-encoded query parameters."""
+        kwargs.setdefault("allowed_fields", self.ALLOWED)
+        return self.router._parse_query_params(  # pylint: disable=protected-access
+            None if sort is None else json.dumps(sort),
+            None if filters is None else json.dumps(filters),
+            **kwargs,
+        )
+
+    def assert_rejected(self, **query: Any):
+        """Assert that the query is a 400 with the invalid-query code."""
+        with self.assertRaises(HTTPException) as ctx:
+            self.parse(**query)
+        self.assertEqual(ctx.exception.status_code, 400)
+        detail: Any = ctx.exception.detail
+        self.assertEqual(detail["code"], INVALID_QUERY_PARAMS)
+
+    def test_allowed_fields_has_no_default(self):
+        """Leaving the declaration out is an error, not an open query."""
+        parameter = inspect.signature(
+            BaseCrudRouter._parse_query_params  # pylint: disable=protected-access
+        ).parameters["allowed_fields"]
+        self.assertIs(parameter.kind, inspect.Parameter.KEYWORD_ONLY)
+        self.assertIs(parameter.default, inspect.Parameter.empty)
+
+    def test_declared_fields_pass_in_either_case(self):
+        """camelCase from the client is compared after conversion to snake_case."""
+        name = {"field": "name", "operator": "eq", "value": "a"}
+        created = {"field": "createdAt", "operator": "nnull"}
+        sort, filters = self.parse(
+            sort=[["createdAt", "desc"], ["name", "asc"]],
+            filters=[name, {"operator": "or", "value": [name, created]}],
+        )
+        self.assertEqual(sort, [("created_at", "desc"), ("name", "asc")])
+        self.assertEqual(
+            filters,
+            [
+                name,
+                {
+                    "operator": "or",
+                    "value": [name, {"field": "created_at", "operator": "nnull"}],
+                },
+            ],
+        )
+
+    def test_undeclared_sort_field_is_rejected(self):
+        """One undeclared field is enough, wherever it stands."""
+        self.assert_rejected(sort=[["value", "asc"]])
+        self.assert_rejected(sort=[["name", "asc"], ["value", "asc"]])
+
+    def test_undeclared_filter_field_is_rejected_at_any_depth(self):
+        """and/or groups do not hide a field."""
+        hidden = {"field": "value", "operator": "null"}
+        self.assert_rejected(filters=[hidden])
+        self.assert_rejected(filters=[{"operator": "or", "value": [hidden]}])
+        self.assert_rejected(
+            filters=[
+                {"operator": "and", "value": [{"operator": "or", "value": [hidden]}]}
+            ]
+        )
+
+    def test_filters_that_cannot_be_checked_are_rejected(self):
+        """A shape with no readable field name is a 400, not a pass or a crash."""
+        items: list[Any] = [
+            1,
+            None,
+            "name",
+            ["name"],
+            {},
+            {"value": []},
+            {"operator": "or"},
+            {"operator": "or", "value": "name"},
+            {"field": ["name"], "operator": "null"},
+            {"field": None, "operator": "null"},
+        ]
+        for item in items:
+            with self.subTest(item=item):
+                self.assert_rejected(filters=[item])
+
+    def test_empty_declaration_rejects_every_field(self):
+        """An empty set means no field, not every field."""
+        self.assert_rejected(sort=[["name", "asc"]], allowed_fields=frozenset())
+        self.assertEqual(self.parse(allowed_fields=frozenset()), (None, None))
+
+    def test_any_query_field_is_an_explicit_opt_out(self):
+        """ANY_QUERY_FIELD leaves the fields to the repository."""
+        sort, filters = self.parse(
+            sort=[["value", "asc"]],
+            filters=[{"field": "value", "operator": "null"}],
+            allowed_fields=ANY_QUERY_FIELD,
+        )
+        self.assertEqual(sort, [("value", "asc")])
+        self.assertEqual(filters, [{"field": "value", "operator": "null"}])
 
 
 class TestCreateRepositoryDependencyFromFactory(unittest.TestCase):
