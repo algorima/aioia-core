@@ -546,6 +546,14 @@ class TestParseQueryParamsAllowedFields(unittest.TestCase):
         self.assert_rejected(sort=[["name", "asc"]], allowed_fields=frozenset())
         self.assertEqual(self.parse(allowed_fields=frozenset()), (None, None))
 
+    def test_a_declaration_that_is_not_a_set_is_an_error(self):
+        """None is no declaration, and ``in`` on a string matches substrings."""
+        values: list[Any] = [None, "name", ["name"]]
+        for value in values:
+            with self.subTest(allowed_fields=value):
+                with self.assertRaisesRegex(TypeError, "allowed_fields"):
+                    self.parse(allowed_fields=value)
+
     def test_any_query_field_is_an_explicit_opt_out(self):
         """ANY_QUERY_FIELD leaves the fields to the repository."""
         sort, filters = self.parse(

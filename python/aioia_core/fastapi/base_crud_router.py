@@ -666,15 +666,20 @@ class BaseCrudRouter(
         for item in filters:
             if not isinstance(item, dict):
                 raise self._invalid_query("Each filter must be an object")
-            if "field" in item:
-                field = item["field"]
+            # The repository tells the two kinds apart with the same guards, so an item
+            # cannot be read one way here and another way there.
+            condition = cast(CrudFilter, item)
+            if is_logical_filter(condition):
+                field = condition["field"]
                 if (
                     not isinstance(field, str)
                     or decamelize(field) not in allowed_fields
                 ):
                     raise self._invalid_query(f"Filtering by '{field}' is not allowed")
-            elif "operator" in item:
-                self._ensure_filter_fields_allowed(item.get("value"), allowed_fields)
+            elif is_conditional_filter(condition):
+                self._ensure_filter_fields_allowed(
+                    condition.get("value"), allowed_fields
+                )
             else:
                 raise self._invalid_query(
                     "Each filter needs a 'field' or an 'operator'"
@@ -704,7 +709,13 @@ class BaseCrudRouter(
 
         Raises:
             HTTPException: 400 when a parameter is malformed or names another field.
+            TypeError: ``allowed_fields`` is neither a set nor ``ANY_QUERY_FIELD``.
         """
+        if allowed_fields is not ANY_QUERY_FIELD and not isinstance(
+            allowed_fields, AbstractSet
+        ):
+            raise TypeError("allowed_fields must be a set or ANY_QUERY_FIELD.")
+
         sort_list = None
         filter_list = None
 
