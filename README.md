@@ -82,6 +82,30 @@ const { data, total } = await repo.getList({
 
 응답은 `{"data": [...], "total": N}`입니다. `sort`와 `filters`의 필드명은 camelCase로 보내면 서버가 snake_case로 변환합니다. 목록 라우트를 직접 정의할 때도 같은 쿼리 키를 받아야 클라이언트와 호환됩니다.
 
+### 거르고 정렬할 수 있는 필드 (Python)
+
+목록 라우트를 직접 정의할 때는 `_parse_query_params`로 쿼리를 읽고, 클라이언트가 `filters`와 `sort`에 쓸 수 있는 필드를 `allowed_fields`로 선언합니다. 이 인자는 기본값이 없습니다. 저장소는 모델의 모든 컬럼으로 거르고 정렬하므로, 선언하지 않으면 응답에서 뺀 컬럼도 결과 수와 순서로 드러나기 때문입니다.
+
+```python
+from aioia_core.fastapi import ANY_QUERY_FIELD
+
+# 일반 사용자에게 연 목록
+sort, filters = self._parse_query_params(
+    sort_param, filters_param, allowed_fields=frozenset({"name", "created_at"})
+)
+
+# 모든 컬럼을 봐도 되는 사용자만 부르는 목록
+sort, filters = self._parse_query_params(
+    sort_param, filters_param, allowed_fields=ANY_QUERY_FIELD
+)
+```
+
+- 선언하지 않은 필드는 `and`/`or` 그룹 안에 있어도 400 (`INVALID_QUERY_PARAMS`)입니다. 빈 집합은 어떤 필드도 받지 않습니다.
+- 필드 이름은 snake_case로 선언합니다. 클라이언트가 보낸 camelCase 이름은 변환한 뒤 비교합니다. camelCase나 빈 이름을 선언하면 `ValueError`, 집합이 아닌 값을 넘기면 `TypeError`입니다.
+- 서버가 거는 조건(소유자, 공개 여부)은 파싱한 결과에 더합니다. 이 검사를 받지 않습니다.
+- `BaseCrudRouter`가 직접 등록하는 목록 라우트는 관리자 전용이고 모든 컬럼을 받습니다.
+- 근거와 후보: [ADR-0010](docs/adr/ADR-0010-list-query-fields-must-be-declared.md)
+
 ## 토큰 검증 옵션 (Python)
 
 `BaseCrudRouter`는 `Authorization: Bearer` JWT(HS256)를 검증합니다. 받아들일 토큰의 대상과 종류는 아래 키워드 전용 옵션으로 정합니다. 둘 다 기본값이 `None`이고, 넘기지 않으면 서명·만료·`sub`만 검사합니다.
