@@ -1,8 +1,10 @@
 import json
 import warnings
 from collections.abc import Callable, Sequence
+from collections.abc import Set as AbstractSet
 from datetime import datetime, timezone
-from typing import Any, Generic, TypeVar, cast
+from enum import Enum
+from typing import Any, Final, Generic, Literal, TypeVar, cast
 
 import sentry_sdk
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
@@ -45,6 +47,18 @@ optional_security = HTTPBearer(auto_error=False)
 # ``type`` and a consumer's own authorization server writes ``token_type``. See
 # BaseCrudRouter's ``jwt_accepted_token_type``.
 TOKEN_TYPE_CLAIMS = ("type", "token_type")
+
+
+class _QueryFieldAccess(Enum):
+    ANY = "any"
+
+
+# Passed as ``allowed_fields`` where the caller may filter and sort by every column,
+# such as an admin-only list. It is a named value so that opening a list to every
+# column is visible in the code that does it.
+ANY_QUERY_FIELD: Final = _QueryFieldAccess.ANY
+
+AllowedQueryFields = AbstractSet[str] | Literal[_QueryFieldAccess.ANY]
 
 
 def _validate_jwt_option(name: str, value: str | None) -> None:
@@ -430,7 +444,9 @@ class BaseCrudRouter(
             _admin_user: None = Depends(self.get_admin_user_dep),
             repository: RepositoryType = Depends(self.get_repository_dep),
         ):
-            sort_list, filter_list = self._parse_query_params(sort_param, filters_param)
+            sort_list, filter_list = self._parse_query_params(
+                sort_param, filters_param, allowed_fields=ANY_QUERY_FIELD
+            )
 
             items, total = repository.get_all(
                 current=current,
@@ -634,10 +650,72 @@ class BaseCrudRouter(
 
         return cast(list[CrudFilter], processed_filters)
 
+    @staticmethod
+    def _invalid_query(detail: str) -> HTTPException:
+        return HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"detail": detail, "code": INVALID_QUERY_PARAMS},
+        )
+
+    def _ensure_filter_fields_allowed(
+        self, filters: Any, allowed_fields: AbstractSet[str]
+    ) -> None:
+        """Raise 400 unless every condition, however nested, names an allowed field."""
+        if not isinstance(filters, list):
+            raise self._invalid_query("A filter group's 'value' must be a list")
+        for item in filters:
+            if not isinstance(item, dict):
+                raise self._invalid_query("Each filter must be an object")
+            # The repository tells the two kinds apart with the same guards, so an item
+            # cannot be read one way here and another way there.
+            condition = cast(CrudFilter, item)
+            if is_logical_filter(condition):
+                field = condition["field"]
+                if (
+                    not isinstance(field, str)
+                    or decamelize(field) not in allowed_fields
+                ):
+                    raise self._invalid_query(f"Filtering by '{field}' is not allowed")
+            elif is_conditional_filter(condition):
+                self._ensure_filter_fields_allowed(
+                    condition.get("value"), allowed_fields
+                )
+            else:
+                raise self._invalid_query(
+                    "Each filter needs a 'field' or an 'operator'"
+                )
+
     def _parse_query_params(
-        self, sort_param: str | None, filters_param: str | None
+        self,
+        sort_param: str | None,
+        filters_param: str | None,
+        *,
+        allowed_fields: AllowedQueryFields,
     ) -> tuple[list | None, list | None]:
-        """Parse and validate query parameters"""
+        """
+        Parse the client's sort and filters and check which fields they name.
+
+        The repository filters and sorts by any column of the model, and a column
+        that is left out of the response still shows through the total and the order
+        of the results. Conditions the server adds itself, such as ownership, belong
+        after this call and are not subject to ``allowed_fields``.
+
+        Args:
+            sort_param: The raw ``sort`` query parameter.
+            filters_param: The raw ``filters`` query parameter.
+            allowed_fields: The snake_case fields the client may name, and-or groups
+                included. An empty set allows none. ``ANY_QUERY_FIELD`` allows every
+                column and is meant for callers who may see every column.
+
+        Raises:
+            HTTPException: 400 when a parameter is malformed or names another field.
+            TypeError: ``allowed_fields`` is neither a set nor ``ANY_QUERY_FIELD``.
+        """
+        if allowed_fields is not ANY_QUERY_FIELD and not isinstance(
+            allowed_fields, AbstractSet
+        ):
+            raise TypeError("allowed_fields must be a set or ANY_QUERY_FIELD.")
+
         sort_list = None
         filter_list = None
 
@@ -672,6 +750,12 @@ class BaseCrudRouter(
                 )
 
             sort_list = [(decamelize(s[0]), s[1]) for s in sort_data]
+            if allowed_fields is not ANY_QUERY_FIELD:
+                for field, _ in sort_list:
+                    if field not in allowed_fields:
+                        raise self._invalid_query(
+                            f"Sorting by '{field}' is not allowed"
+                        )
 
         if filters_param:
             try:
@@ -694,6 +778,8 @@ class BaseCrudRouter(
                     },
                 )
 
+            if allowed_fields is not ANY_QUERY_FIELD:
+                self._ensure_filter_fields_allowed(filter_data, allowed_fields)
             filter_list = self._decamelize_filter_fields(filter_data)
 
         return sort_list, filter_list
