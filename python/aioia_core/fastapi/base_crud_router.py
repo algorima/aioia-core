@@ -710,11 +710,25 @@ class BaseCrudRouter(
         Raises:
             HTTPException: 400 when a parameter is malformed or names another field.
             TypeError: ``allowed_fields`` is neither a set nor ``ANY_QUERY_FIELD``.
+            ValueError: ``allowed_fields`` holds a name that is not a non-empty
+                snake_case string. Client fields are compared in snake_case, so
+                such a name would never match and the field would stay refused.
         """
         if allowed_fields is not ANY_QUERY_FIELD and not isinstance(
             allowed_fields, AbstractSet
         ):
             raise TypeError("allowed_fields must be a set or ANY_QUERY_FIELD.")
+        if allowed_fields is not ANY_QUERY_FIELD:
+            for name in allowed_fields:
+                if not isinstance(name, str) or not name:
+                    raise ValueError(
+                        f"allowed_fields must hold non-empty strings, got {name!r}."
+                    )
+                if decamelize(name) != name:
+                    raise ValueError(
+                        "allowed_fields must hold snake_case names: "
+                        f"declare {decamelize(name)!r} instead of {name!r}."
+                    )
 
         sort_list = None
         filter_list = None

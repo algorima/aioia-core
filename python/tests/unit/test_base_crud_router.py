@@ -554,6 +554,30 @@ class TestParseQueryParamsAllowedFields(unittest.TestCase):
                 with self.assertRaisesRegex(TypeError, "allowed_fields"):
                     self.parse(allowed_fields=value)
 
+    def test_a_field_name_that_can_never_match_is_an_error(self):
+        """Client fields are compared in snake_case, so any other name is a typo."""
+        values: list[Any] = [
+            frozenset({"createdAt"}),
+            frozenset({"name", "CreatedAt"}),
+            frozenset({""}),
+            frozenset({"name", None}),
+            frozenset({1}),
+        ]
+        for value in values:
+            with self.subTest(allowed_fields=value):
+                with self.assertRaisesRegex(ValueError, "allowed_fields"):
+                    self.parse(allowed_fields=value)
+
+    def test_a_camel_case_field_name_error_names_the_fix(self):
+        """The message says which snake_case name to declare instead."""
+        with self.assertRaisesRegex(ValueError, "'created_at'"):
+            self.parse(allowed_fields=frozenset({"createdAt"}))
+
+    def test_a_bad_field_name_is_an_error_without_a_query(self):
+        """The declaration is checked even when the client names no field."""
+        with self.assertRaisesRegex(ValueError, "allowed_fields"):
+            self.parse(sort=None, filters=None, allowed_fields=frozenset({"createdAt"}))
+
     def test_any_query_field_is_an_explicit_opt_out(self):
         """ANY_QUERY_FIELD leaves the fields to the repository."""
         sort, filters = self.parse(
