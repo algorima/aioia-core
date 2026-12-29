@@ -101,7 +101,7 @@ sort, filters = self._parse_query_params(
 ```
 
 - 선언하지 않은 필드는 `and`/`or` 그룹 안에 있어도 400 (`INVALID_QUERY_PARAMS`)입니다. 빈 집합은 어떤 필드도 받지 않습니다.
-- 필드 이름은 snake_case로 선언합니다. 클라이언트가 보낸 camelCase 이름은 변환한 뒤 비교합니다. camelCase나 빈 이름을 선언하면 `ValueError`, 집합이 아닌 값을 넘기면 `TypeError`입니다.
+- 필드 이름은 snake_case로 선언합니다. 클라이언트가 보낸 camelCase 이름은 변환한 뒤 비교합니다. camelCase 이름, 빈 이름, 문자열이 아닌 값을 선언하면 `ValueError`, 집합이 아닌 값을 넘기면 `TypeError`입니다.
 - 서버가 거는 조건(소유자, 공개 여부)은 파싱한 결과에 더합니다. 이 검사를 받지 않습니다.
 - `BaseCrudRouter`가 직접 등록하는 목록 라우트는 관리자 전용이고 모든 컬럼을 받습니다.
 - 근거와 후보: [ADR-0010](docs/adr/ADR-0010-list-query-fields-must-be-declared.md)
