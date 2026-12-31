@@ -9,7 +9,7 @@ from __future__ import annotations
 from abc import ABC
 from collections.abc import Callable
 from datetime import datetime, timezone
-from typing import Any, Generic, TypeVar
+from typing import Any, Generic, TypeVar, cast
 from uuid import uuid4
 
 from pydantic import BaseModel as PydanticBaseModel
@@ -23,6 +23,11 @@ ModelType = TypeVar("ModelType", bound=PydanticBaseModel)
 DBModelType = TypeVar("DBModelType", bound=BaseModel)
 CreateSchemaType = TypeVar("CreateSchemaType", bound=PydanticBaseModel)
 UpdateSchemaType = TypeVar("UpdateSchemaType", bound=PydanticBaseModel)
+OwnerIdType = TypeVar("OwnerIdType", bound=str)
+
+# Conditions a public method adds to every query it runs, on top of the item ID
+# and the caller's filters. Empty for BaseRepository; the owner for BaseOwnedRepository.
+Scope = list[ColumnElement[bool]]
 
 
 class BaseSessionRepository:  # pylint: disable=too-few-public-methods
@@ -52,13 +57,16 @@ class BaseSessionRepository:  # pylint: disable=too-few-public-methods
             self.db_session.flush()
 
 
-class BaseRepository(
+class _ScopedCrudRepository(
     BaseSessionRepository,
     ABC,
     Generic[ModelType, DBModelType, CreateSchemaType, UpdateSchemaType],
 ):
     """
-    Base repository class for basic database CRUD operations.
+    The CRUD queries shared by ``BaseRepository`` and ``BaseOwnedRepository``.
+
+    Each query takes a ``Scope``. The public classes differ only in the scope they
+    pass and in the method signatures they expose.
 
     Args:
         db_session: SQLAlchemy session.
@@ -88,10 +96,9 @@ class BaseRepository(
             default_load_options if default_load_options is not None else []
         )
 
-    def get_by_id(
-        self, item_id: str, load_options: list[Any] | None = None
+    def _get(
+        self, item_id: str, scope: Scope, load_options: list[Any] | None = None
     ) -> ModelType | None:
-        """Retrieves an item by its ID, with optional eager loading."""
         query = self.db_session.query(self.db_model)
 
         options_to_apply = self.default_load_options
@@ -101,32 +108,20 @@ class BaseRepository(
         if options_to_apply:
             query = query.options(*options_to_apply)
 
-        db_item = query.filter(self.db_model.id == item_id).first()
+        db_item = query.filter(self.db_model.id == item_id, *scope).first()
         return self.convert_to_model(db_item) if db_item else None
 
-    def get_all(
+    def _list(
         self,
-        current: int = 1,
-        page_size: int = 10,
-        sort: list[tuple[str, str]] | None = None,
-        filters: list[CrudFilter] | None = None,
+        scope: Scope,
+        current: int,
+        page_size: int,
+        sort: list[tuple[str, str]] | None,
+        filters: list[CrudFilter] | None,
         load_options: list[Any] | None = None,
     ) -> tuple[list[ModelType], int]:
-        """
-        Retrieves all items with pagination, sorting, filtering, and optional eager loading.
-
-        Args:
-            current: Current page number (starts from 1).
-            page_size: Number of items per page.
-            sort: Sort criteria [(field_name, 'asc'|'desc'), ...].
-            filters: Filter criteria [{'field': field_name, 'operator': operator, 'value': value}, ...].
-            load_options: SQLAlchemy loader options to apply to the query.
-
-        Returns:
-            A tuple containing the list of items and the total number of items.
-        """
         # Start with base query
-        query = self.db_session.query(self.db_model)
+        query = self.db_session.query(self.db_model).filter(*scope)
 
         # Apply loading options
         options_to_apply = self.default_load_options
@@ -227,9 +222,9 @@ class BaseRepository(
 
         return conditions
 
-    def create(self, schema: CreateSchemaType) -> ModelType:
-        """Creates a new item."""
-        create_data = self.convert_to_db_model(schema)
+    def _insert(self, schema: CreateSchemaType, forced: dict[str, Any]) -> ModelType:
+        """Insert the schema's data, with ``forced`` overriding what the schema says."""
+        create_data = {**self.convert_to_db_model(schema), **forced}
 
         if "id" not in create_data or create_data.get("id") is None:
             create_data["id"] = str(uuid4())
@@ -249,11 +244,17 @@ class BaseRepository(
         self.db_session.refresh(db_item)
         return self.convert_to_model(db_item)
 
-    def update(self, item_id: str, schema: UpdateSchemaType) -> ModelType | None:
-        """Updates an existing item."""
+    def _modify(
+        self,
+        item_id: str,
+        schema: UpdateSchemaType,
+        scope: Scope,
+        protected: frozenset[str] = frozenset(),
+    ) -> ModelType | None:
+        """Apply the schema's set fields, except ``protected`` ones, to an item in scope."""
         db_item = (
             self.db_session.query(self.db_model)
-            .filter(self.db_model.id == item_id)
+            .filter(self.db_model.id == item_id, *scope)
             .first()
         )
         if not db_item:
@@ -261,7 +262,7 @@ class BaseRepository(
 
         update_data = schema.model_dump(exclude_unset=True)
         for field, value in update_data.items():
-            if hasattr(db_item, field):
+            if field not in protected and hasattr(db_item, field):
                 setattr(db_item, field, value)
 
         if hasattr(db_item, "updated_at"):
@@ -270,6 +271,77 @@ class BaseRepository(
         self._commit_or_flush()
         self.db_session.refresh(db_item)
         return self.convert_to_model(db_item)
+
+    def _remove(self, item_id: str, scope: Scope) -> bool:
+        db_item = (
+            self.db_session.query(self.db_model)
+            .filter(self.db_model.id == item_id, *scope)
+            .first()
+        )
+        if not db_item:
+            return False
+
+        self.db_session.delete(db_item)
+        self._commit_or_flush()
+        return True
+
+
+class BaseRepository(
+    _ScopedCrudRepository[ModelType, DBModelType, CreateSchemaType, UpdateSchemaType],
+    Generic[ModelType, DBModelType, CreateSchemaType, UpdateSchemaType],
+):
+    """
+    Base repository class for basic database CRUD operations.
+
+    Its methods reach any row by ID. For rows that each belong to one user, use
+    ``BaseOwnedRepository`` so the owner cannot be left out.
+
+    Args:
+        db_session: SQLAlchemy session.
+        db_model: SQLAlchemy model class.
+        convert_to_model: Function to convert DB model to Pydantic model.
+        convert_to_db_model: Function to convert Pydantic model to DB model data dict.
+        default_load_options: Default SQLAlchemy loader options to apply to queries.
+        autocommit: Whether ``create``/``update``/``delete`` commit. Pass False when
+            the caller owns the transaction (see ``BaseSessionRepository``).
+    """
+
+    def get_by_id(
+        self, item_id: str, load_options: list[Any] | None = None
+    ) -> ModelType | None:
+        """Retrieves an item by its ID, with optional eager loading."""
+        return self._get(item_id, [], load_options)
+
+    def get_all(
+        self,
+        current: int = 1,
+        page_size: int = 10,
+        sort: list[tuple[str, str]] | None = None,
+        filters: list[CrudFilter] | None = None,
+        load_options: list[Any] | None = None,
+    ) -> tuple[list[ModelType], int]:
+        """
+        Retrieves all items with pagination, sorting, filtering, and optional eager loading.
+
+        Args:
+            current: Current page number (starts from 1).
+            page_size: Number of items per page.
+            sort: Sort criteria [(field_name, 'asc'|'desc'), ...].
+            filters: Filter criteria [{'field': field_name, 'operator': operator, 'value': value}, ...].
+            load_options: SQLAlchemy loader options to apply to the query.
+
+        Returns:
+            A tuple containing the list of items and the total number of items.
+        """
+        return self._list([], current, page_size, sort, filters, load_options)
+
+    def create(self, schema: CreateSchemaType) -> ModelType:
+        """Creates a new item."""
+        return self._insert(schema, {})
+
+    def update(self, item_id: str, schema: UpdateSchemaType) -> ModelType | None:
+        """Updates an existing item."""
+        return self._modify(item_id, schema, [])
 
     def delete(self, item_id: str) -> bool:
         """
@@ -284,14 +356,120 @@ class BaseRepository(
             True if the item was found and deleted successfully.
             False if the item was not found.
         """
-        db_item = (
-            self.db_session.query(self.db_model)
-            .filter(self.db_model.id == item_id)
-            .first()
-        )
-        if not db_item:
-            return False
+        return self._remove(item_id, [])
 
-        self.db_session.delete(db_item)
-        self._commit_or_flush()
-        return True
+
+class BaseOwnedRepository(
+    _ScopedCrudRepository[ModelType, DBModelType, CreateSchemaType, UpdateSchemaType],
+    Generic[ModelType, DBModelType, CreateSchemaType, UpdateSchemaType, OwnerIdType],
+):
+    """
+    CRUD over rows that each belong to one owner (``OwnedCrudRepositoryProtocol``).
+
+    Every method takes ``owner_id`` as a required keyword argument and puts it in
+    the query condition, so another owner's row is answered like a missing one.
+    There is no method that reaches a row by ID alone.
+
+    The owner condition is built in one place, ``_owner_scope``.
+
+    Args:
+        db_session: SQLAlchemy session.
+        db_model: SQLAlchemy model class.
+        convert_to_model: Function to convert DB model to Pydantic model.
+        convert_to_db_model: Function to convert Pydantic model to DB model data dict.
+        owner_field: Name of the model's column that holds the owner. ``create``
+            writes ``owner_id`` there whatever the schema says, and ``update``
+            never changes it.
+        default_load_options: Default SQLAlchemy loader options to apply to queries.
+        autocommit: Whether ``create``/``update``/``delete`` commit. Pass False when
+            the caller owns the transaction (see ``BaseSessionRepository``).
+
+    Raises:
+        ValueError: ``db_model`` has no attribute named ``owner_field``.
+    """
+
+    def __init__(
+        self,
+        db_session: Session,
+        db_model: type[DBModelType],
+        convert_to_model: Callable[[DBModelType], ModelType],
+        convert_to_db_model: Callable[[CreateSchemaType], dict],
+        *,
+        owner_field: str,
+        default_load_options: list[Any] | None = None,
+        autocommit: bool = True,
+    ):
+        super().__init__(
+            db_session,
+            db_model,
+            convert_to_model,
+            convert_to_db_model,
+            default_load_options,
+            autocommit=autocommit,
+        )
+        if not hasattr(db_model, owner_field):
+            raise ValueError(f"{db_model.__name__} has no column {owner_field!r}.")
+        self.owner_field = owner_field
+
+    def _owner_scope(self, owner_id: OwnerIdType) -> Scope:
+        """
+        The condition that limits a query to one owner's rows.
+
+        Raises:
+            ValueError: ``owner_id`` is empty or not a string. Comparing the column
+                with None would match rows that have no owner.
+        """
+        if not isinstance(owner_id, str) or not owner_id:
+            raise ValueError("owner_id must be a non-empty string.")
+        column = getattr(self.db_model, self.owner_field)
+        return [cast(ColumnElement[bool], column == owner_id)]
+
+    def get_by_id(
+        self,
+        item_id: str,
+        *,
+        owner_id: OwnerIdType,
+        load_options: list[Any] | None = None,
+    ) -> ModelType | None:
+        """Returns the owner's item, or None when it is missing or someone else's."""
+        return self._get(item_id, self._owner_scope(owner_id), load_options)
+
+    def get_all(
+        self,
+        *,
+        owner_id: OwnerIdType,
+        current: int = 1,
+        page_size: int = 10,
+        sort: list[tuple[str, str]] | None = None,
+        filters: list[CrudFilter] | None = None,
+        load_options: list[Any] | None = None,
+    ) -> tuple[list[ModelType], int]:
+        """
+        Returns one page of the owner's items and their total count.
+
+        ``filters`` narrow the owner's items further; they cannot widen the result
+        to another owner's.
+        """
+        return self._list(
+            self._owner_scope(owner_id), current, page_size, sort, filters, load_options
+        )
+
+    def create(self, schema: CreateSchemaType, *, owner_id: OwnerIdType) -> ModelType:
+        """Creates an item that belongs to the owner, whatever owner the schema names."""
+        self._owner_scope(owner_id)
+        return self._insert(schema, {self.owner_field: owner_id})
+
+    def update(
+        self, item_id: str, schema: UpdateSchemaType, *, owner_id: OwnerIdType
+    ) -> ModelType | None:
+        """Updates the owner's item. The owner itself is never changed."""
+        return self._modify(
+            item_id,
+            schema,
+            self._owner_scope(owner_id),
+            protected=frozenset({self.owner_field}),
+        )
+
+    def delete(self, item_id: str, *, owner_id: OwnerIdType) -> bool:
+        """Deletes the owner's item. False when it is missing or someone else's."""
+        return self._remove(item_id, self._owner_scope(owner_id))
