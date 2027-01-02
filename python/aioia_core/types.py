@@ -203,6 +203,86 @@ class DatabaseRepositoryProtocol(
 
 RepositoryType = TypeVar("RepositoryType", bound=CrudRepositoryProtocol)
 
+OwnerIdType_contra = TypeVar("OwnerIdType_contra", bound=str, contravariant=True)
+
+
+class OwnedCrudRepositoryProtocol(  # pylint: disable=unnecessary-ellipsis
+    Protocol,
+    Generic[
+        ModelType, CreateSchemaType_contra, UpdateSchemaType_contra, OwnerIdType_contra
+    ],
+):
+    """
+    CRUD over items that each belong to one owner.
+
+    Every method takes the owner as a required keyword argument and reaches only
+    that owner's items, so a caller cannot read or change an item without saying
+    whose it is. Another owner's item is answered exactly like a missing one.
+
+    Keep this contract apart from ``CrudRepositoryProtocol``: a contract that
+    inherits both would again offer methods that take ``item_id`` alone. Give the
+    owner its own type (``NewType("PrincipalId", str)``) and create it only where
+    the request is authenticated; type checkers then reject a raw string.
+    """
+
+    def get_by_id(
+        self, item_id: str, *, owner_id: OwnerIdType_contra
+    ) -> ModelType | None:
+        """Return the owner's item, or None when it is missing or someone else's."""
+        ...
+
+    def get_all(
+        self,
+        *,
+        owner_id: OwnerIdType_contra,
+        current: int = 1,
+        page_size: int = 10,
+        sort: list[tuple[str, str]] | None = None,
+        filters: list[CrudFilter] | None = None,
+    ) -> tuple[list[ModelType], int]:
+        """Return one page of the owner's items and their total count."""
+        ...
+
+    def create(
+        self, schema: CreateSchemaType_contra, *, owner_id: OwnerIdType_contra
+    ) -> ModelType:
+        """Create an item that belongs to the owner."""
+        ...
+
+    def update(
+        self,
+        item_id: str,
+        schema: UpdateSchemaType_contra,
+        *,
+        owner_id: OwnerIdType_contra,
+    ) -> ModelType | None:
+        """Update the owner's item, or return None when it is missing or someone else's."""
+        ...
+
+    def delete(self, item_id: str, *, owner_id: OwnerIdType_contra) -> bool:
+        """Delete the owner's item. False when it is missing or someone else's."""
+        ...
+
+
+OwnedRepositoryType = TypeVar("OwnedRepositoryType", bound=OwnedCrudRepositoryProtocol)
+
+
+class OwnedDatabaseRepositoryProtocol(
+    OwnedCrudRepositoryProtocol[
+        ModelType, CreateSchemaType_contra, UpdateSchemaType_contra, OwnerIdType_contra
+    ],
+    Protocol,
+):
+    """An ``OwnedCrudRepositoryProtocol`` that is built from one SQLAlchemy session."""
+
+    def __init__(self, db_session: Session) -> None:
+        """
+        Initialize database repository.
+
+        Args:
+            db_session: SQLAlchemy database session
+        """
+
 
 class UnitOfWork(Protocol):
     """

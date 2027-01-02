@@ -24,9 +24,16 @@ from aioia_core.errors import (
     extract_error_code_from_exception,
     get_error_detail_from_exception,
 )
-from aioia_core.factories.base_repository_factory import BaseRepositoryFactory
+from aioia_core.factories.base_repository_factory import (
+    BaseOwnedRepositoryFactory,
+    BaseRepositoryFactory,
+)
 from aioia_core.models import Base, BaseModel
-from aioia_core.repositories import BaseRepository, BaseSessionRepository
+from aioia_core.repositories import (
+    BaseOwnedRepository,
+    BaseRepository,
+    BaseSessionRepository,
+)
 from aioia_core.settings import DatabaseSettings, JWTSettings, OpenAIAPISettings
 from aioia_core.types import (
     ConditionalFilter,
@@ -36,6 +43,8 @@ from aioia_core.types import (
     DatabaseRepositoryProtocol,
     FilterOperator,
     LogicalFilter,
+    OwnedCrudRepositoryProtocol,
+    OwnedDatabaseRepositoryProtocol,
     UnitOfWork,
     is_conditional_filter,
     is_logical_filter,
@@ -46,9 +55,13 @@ __all__ = [
     "Base",
     "BaseModel",
     "BaseRepository",
+    "BaseOwnedRepository",
     "BaseRepositoryFactory",
+    "BaseOwnedRepositoryFactory",
     "CrudRepositoryProtocol",
+    "OwnedCrudRepositoryProtocol",
     "DatabaseRepositoryProtocol",
+    "OwnedDatabaseRepositoryProtocol",
     "BaseSessionRepository",
     "UnitOfWork",
     # Database - Deprecated aliases (backwards compatibility, via __getattr__)
