@@ -51,17 +51,25 @@ class NoteRepository(BaseOwnedRepository[Note, DBNote, NoteCreate, NoteUpdate, O
 repository.get_by_id(note_id, owner_id=owner_id)  # 남의 것이면 None
 repository.get_by_id(note_id)                     # 타입 검사 오류
 
+def get_db():  # 라우터와 주인 의존성이 함께 쓰는 세션
+    with session_factory() as db:
+        yield db
+
+
 router = BaseOwnedCrudRouter[Note, NoteCreate, NoteUpdate, NoteRepository, OwnerId](
     model_class=Note,
     create_schema=NoteCreate,
     update_schema=NoteUpdate,
-    db_session_factory=session_factory,
+    db_dependency=get_db,
     repository_factory=BaseOwnedRepositoryFactory(repository_class=NoteRepository),
     owner_dependency=get_owner_id,  # 요청을 인증해 OwnerId를 돌려주는 FastAPI 의존성
     resource_name="notes",
     tags=["Notes"],
 )
 ```
+
+- 주인 의존성이 DB를 읽거나 쓰면 `Depends(get_db)`로 라우터와 같은 함수를 받습니다. FastAPI가 같은 세션을 주므로, 주인 의존성이 flush한 행이 새 항목과 함께 커밋됩니다.
+- 처음 저장할 때 주인을 만드는 앱은 `find_owner_dependency`도 넘깁니다. 주인이 아직 없으면 `None`을 돌려주는 의존성입니다. 목록·단건·수정·삭제가 이것을 쓰고, 목록은 비어 있고 단건은 404가 됩니다. 생략하면 모든 라우트가 `owner_dependency`를 씁니다.
 
 ## 요구사항
 

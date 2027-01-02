@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import unittest
+from collections.abc import Iterator
 from typing import NewType
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
-from sqlalchemy import String, create_engine
+from sqlalchemy import String, create_engine, select
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -38,6 +39,14 @@ class DBMemo(DBBaseModel):
 
     owner_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
     title: Mapped[str] = mapped_column(String, nullable=False)
+
+
+class DBMemoOwner(Base):
+    """An owner row that is created the first time a caller saves something."""
+
+    __tablename__ = "test_owned_router_owners"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)
 
 
 class MemoRepository(
@@ -75,13 +84,17 @@ class TestBaseOwnedCrudRouter(unittest.TestCase):
         Base.metadata.create_all(engine)
         session_factory = sessionmaker(bind=engine)
 
+        def get_db() -> Iterator[Session]:
+            with session_factory() as db:
+                yield db
+
         router = BaseOwnedCrudRouter[
             Memo, MemoCreate, MemoUpdate, MemoRepository, OwnerId
         ](
             model_class=Memo,
             create_schema=MemoCreate,
             update_schema=MemoUpdate,
-            db_session_factory=session_factory,
+            db_dependency=get_db,
             repository_factory=BaseOwnedRepositoryFactory(
                 repository_class=MemoRepository
             ),
@@ -154,3 +167,95 @@ class TestBaseOwnedCrudRouter(unittest.TestCase):
 
         still = self.client.get(memo, headers=ALICE)
         self.assertEqual(still.json()["data"]["title"], "alice's")
+
+
+class TestCallerWithoutAnOwnerYet(unittest.TestCase):
+    """Saving creates the caller's owner row; reading must not."""
+
+    def setUp(self) -> None:
+        engine = create_engine(
+            "sqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        self.addCleanup(engine.dispose)
+        Base.metadata.create_all(engine)
+        self.session_factory = sessionmaker(bind=engine)
+        self.owner_sessions: list[Session] = []
+        self.repository_sessions: list[Session] = []
+
+        def get_db() -> Iterator[Session]:
+            with self.session_factory() as db:
+                yield db
+
+        def ensure_owner(
+            x_owner: str = Header(), db: Session = Depends(get_db)
+        ) -> OwnerId:
+            self.owner_sessions.append(db)
+            if db.get(DBMemoOwner, x_owner) is None:
+                db.add(DBMemoOwner(id=x_owner))
+                db.flush()
+            return OwnerId(x_owner)
+
+        def find_owner(
+            x_owner: str = Header(), db: Session = Depends(get_db)
+        ) -> OwnerId | None:
+            return OwnerId(x_owner) if db.get(DBMemoOwner, x_owner) else None
+
+        def repository_of(db: Session) -> MemoRepository:
+            self.repository_sessions.append(db)
+            return MemoRepository(db)
+
+        router = BaseOwnedCrudRouter[
+            Memo, MemoCreate, MemoUpdate, MemoRepository, OwnerId
+        ](
+            model_class=Memo,
+            create_schema=MemoCreate,
+            update_schema=MemoUpdate,
+            db_dependency=get_db,
+            repository_factory=BaseOwnedRepositoryFactory(
+                repository_class=repository_of
+            ),
+            owner_dependency=ensure_owner,
+            find_owner_dependency=find_owner,
+            resource_name="memos",
+            tags=["Memos"],
+        )
+        app = FastAPI()
+        app.include_router(router.get_router())
+        self.client = TestClient(app)
+
+        created = self.client.post("/memos", json={"title": "alice's"}, headers=ALICE)
+        self.alice_memo_id = created.json()["data"]["id"]
+
+    def _owners(self) -> list[str]:
+        with self.session_factory() as db:
+            return sorted(db.scalars(select(DBMemoOwner.id)))
+
+    def test_reading_routes_find_nothing_and_create_no_owner(self) -> None:
+        memo = f"/memos/{self.alice_memo_id}"
+
+        listed = self.client.get("/memos", headers=BOB)
+        responses = [
+            self.client.get(memo, headers=BOB),
+            self.client.patch(memo, json={"title": "stolen"}, headers=BOB),
+            self.client.delete(memo, headers=BOB),
+        ]
+
+        self.assertEqual(listed.status_code, 200)
+        self.assertEqual(listed.json(), {"data": [], "total": 0})
+        self.assertEqual([r.status_code for r in responses], [404] * 3)
+        self.assertEqual(self._owners(), ["alice"])
+        still = self.client.get(memo, headers=ALICE)
+        self.assertEqual(still.json()["data"]["title"], "alice's")
+
+    def test_create_stores_the_new_owner_with_the_item(self) -> None:
+        created = self.client.post("/memos", json={"title": "bob's"}, headers=BOB)
+
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(self._owners(), ["alice", "bob"])
+        self.assertEqual(self.client.get("/memos", headers=BOB).json()["total"], 1)
+
+    def test_owner_dependency_and_repository_share_the_session(self) -> None:
+        self.assertEqual(len(self.owner_sessions), 1)
+        self.assertIs(self.owner_sessions[0], self.repository_sessions[0])

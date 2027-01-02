@@ -44,7 +44,9 @@ supersedes: []
 - **구현** `BaseOwnedRepository`: `owner_field`로 주인 열을 받아 모든 쿼리의 조건에 넣는다. 읽은 뒤 비교하지 않는다. 남의 것은 없는 것과 같은 결과(`None`, `False`, 빈 목록)를 돌려준다.
 - `create`는 스키마가 무엇을 담든 `owner_id`를 주인 열에 쓴다. `update`는 주인 열을 바꾸지 않는다.
 - 빈 문자열이나 `None`인 `owner_id`는 `ValueError`다.
-- **라우터** `BaseOwnedCrudRouter`: 모든 라우트가 `owner_dependency`로 요청한 사람을 얻어 저장소에 넘긴다. `owner_dependency`는 기본값이 없다. 남의 것과 없는 것은 같은 `404`, `code=RESOURCE_NOT_FOUND`다.
+- **라우터** `BaseOwnedCrudRouter`: 모든 라우트가 주인 의존성으로 요청한 사람을 얻어 저장소에 넘긴다. `owner_dependency`는 기본값이 없다. 남의 것과 없는 것은 같은 `404`, `code=RESOURCE_NOT_FOUND`다.
+- 라우터는 세션을 만들지 않고 앱의 `db_dependency`를 받는다. 주인 의존성이 같은 함수에 의존하면 저장소와 한 세션을 쓴다.
+- 선택 인자 `find_owner_dependency`는 주인이 아직 없는 요청자에게 `None`을 준다. 생성 밖의 네 라우트가 쓴다. 목록은 비고 단건은 `404`다. 생략하면 `owner_dependency`를 쓴다.
 - 주인 ID의 타입은 제네릭(`bound=str`)이다. 소비처는 `NewType`을 넘겨 날 문자열을 막을 수 있다.
 - 주인용 팩토리는 `BaseOwnedRepositoryFactory`다.
 
@@ -63,6 +65,8 @@ supersedes: []
 - 메서드 이름을 CRUD와 같게 둔 이유: 익숙한 이름이어야 쉬운 길이 된다. 인자가 달라 두 계약은 서로 대신할 수 없다.
 - `BaseOwnedRepository`가 `BaseRepository`를 상속하지 않는 이유: 상속하면 `item_id`만 받는 메서드가 함께 열린다. 쿼리는 두 클래스가 `_ScopedCrudRepository`에서 함께 쓴다.
 - 빈 주인을 거부하는 이유: `열 == None`은 `IS NULL`이 되어 주인 없는 행과 맞는다.
+- 앱이 세션 의존성을 넘기는 이유: 주체를 DB에 두는 소비처는 주인 의존성이 세션을 쓴다. 라우터가 세션을 안에서 만들면 먼저 넘겨야 하는 주인 의존성이 그 세션을 받을 수 없다. 소비처의 의존성으로 PostgreSQL에서 확인하니, 새 주체가 다른 세션에 있어 생성이 외래 키 위반으로 실패했다.
+- 주인을 찾는 의존성을 따로 받는 이유: 처음 저장할 때 주인을 만드는 앱은 읽기만 한 요청에 행을 만들지 않아야 한다. 하나만 받으면 만들거나, 주인이 없는 요청이 서버 오류가 된다.
 - 목록 라우트가 `filters`·`sort`를 받지 않는 이유: 받으려면 허용 필드를 선언해야 하고(ADR-0010), 기본 라우트가 대신 정할 수 없다.
 - `404` 하나로 답하는 이유: `403`은 그 ID의 행이 있다는 것을 알려 준다.
 
@@ -75,6 +79,8 @@ supersedes: []
   - 하위 클래스가 더한 메서드가 `_owner_scope`를 쓰지 않는 것
   - `owner_id`에 기본값을 준 자체 계약
   - 인증하지 않은 값으로 주인 ID를 만드는 것
+  - `owner_dependency`와 `find_owner_dependency`가 한 요청자를 서로 다른 주인으로 답하는 것
+- `BaseCrudRouter`는 `db_session_factory`를 받고 이 라우터는 `db_dependency`를 받는다. 앱이 세션을 열고 닫는 의존성을 쓴다.
 - 주인이 다른 표를 거쳐 정해지는 행(부모의 주인)은 `_owner_scope`를 오버라이드해야 하고, `create`도 따로 써야 한다. 이 PR은 그 경우의 기반을 주지 않는다.
 
 ## 재검토 조건

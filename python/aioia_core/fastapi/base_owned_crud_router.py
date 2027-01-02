@@ -6,7 +6,7 @@ from typing import Any, Generic, TypeVar
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from pydantic import BaseModel
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from aioia_core.errors import RESOURCE_NOT_FOUND, ErrorResponse
 from aioia_core.fastapi.base_crud_router import DeleteResponse
@@ -36,9 +36,13 @@ class BaseOwnedCrudRouter(
     """
     FastAPI CRUD router for items that each belong to the caller.
 
-    Every route resolves the caller through ``owner_dependency`` and passes the
+    Every route resolves the caller through an owner dependency and passes the
     result to the repository as ``owner_id``, so a route cannot reach an item
     without an owner. Another owner's item gets the same 404 as a missing one.
+
+    ``owner_dependency`` serves the create route. The list, get, update and delete
+    routes use ``find_owner_dependency`` when one is given, so that an application
+    which creates an owner on first use does not create one just for reading.
 
     Use ``BaseCrudRouter`` for admin-only routes over every row, and this router
     for routes an end user calls on their own rows.
@@ -53,9 +57,10 @@ class BaseOwnedCrudRouter(
         model_class: type[ModelType],
         create_schema: type[CreateSchemaType],
         update_schema: type[UpdateSchemaType],
-        db_session_factory: sessionmaker,
+        db_dependency: Callable[..., Iterator[Session]],
         repository_factory: Any,
         owner_dependency: Callable[..., OwnerIdType],
+        find_owner_dependency: Callable[..., OwnerIdType | None] | None = None,
         resource_name: str,
         tags: Sequence[str],
     ):
@@ -64,37 +69,40 @@ class BaseOwnedCrudRouter(
             model_class: The Pydantic model class for responses
             create_schema: The Pydantic schema class for create operations
             update_schema: The Pydantic schema class for update operations
-            db_session_factory: SQLAlchemy session factory
+            db_dependency: FastAPI dependency that yields the request's DB session.
+                An owner dependency that reads or writes the database must take its
+                session from this same function (``Depends(db_dependency)``).
+                FastAPI then gives it and the repository one session, so a row it
+                flushes is committed together with the new item.
             repository_factory: Object whose ``create_repository(db_session)``
                 returns an ``OwnedCrudRepositoryProtocol`` (for example
                 ``BaseOwnedRepositoryFactory`` over a ``BaseOwnedRepository`` subclass)
             owner_dependency: FastAPI dependency that authenticates the request and
-                returns the caller's owner ID, or raises ``HTTPException`` (401)
-                when there is no caller. It is the only place an owner ID is made.
+                returns the caller's owner ID, or raises ``HTTPException`` (such as
+                401) when it cannot tell who the caller is.
+            find_owner_dependency: Like ``owner_dependency``, but returns None for a
+                caller that has no owner ID yet instead of creating one. The list
+                is then empty and single items are 404. Used by every route except
+                create. Defaults to ``owner_dependency``.
             resource_name: Name of the resource (for URLs and error messages)
             tags: OpenAPI tags for the endpoints
         """
         self.model_class = model_class
         self.create_schema = create_schema
         self.update_schema = update_schema
-        self.db_session_factory = db_session_factory
         self.repository_factory = repository_factory
         self.resource_name = resource_name
         self.router = APIRouter(tags=list(tags))
 
-        def get_db() -> Iterator[Session]:
-            db = self.db_session_factory()
-            try:
-                yield db
-            finally:
-                db.close()
-
-        def get_repository(db: Session = Depends(get_db)) -> OwnedRepositoryType:
+        def get_repository(db: Session = Depends(db_dependency)) -> OwnedRepositoryType:
             return self.repository_factory.create_repository(db)
 
-        self.get_db_dep = get_db
+        self.get_db_dep = db_dependency
         self.get_repository_dep = get_repository
         self.get_owner_id_dep = owner_dependency
+        self.find_owner_id_dep: Callable[..., OwnerIdType | None] = (
+            find_owner_dependency or owner_dependency
+        )
 
         self._register_routes()
 
@@ -142,9 +150,11 @@ class BaseOwnedCrudRouter(
             page_size: int = Query(
                 10, alias="pageSize", ge=1, le=100, description="Items per page"
             ),
-            owner_id: OwnerIdType = Depends(self.get_owner_id_dep),
+            owner_id: OwnerIdType | None = Depends(self.find_owner_id_dep),
             repository: OwnedRepositoryType = Depends(self.get_repository_dep),
         ):
+            if owner_id is None:
+                return PaginatedResponseModel(data=[], total=0)
             items, total = repository.get_all(
                 owner_id=owner_id, current=current, page_size=page_size
             )
@@ -179,10 +189,14 @@ class BaseOwnedCrudRouter(
         )
         async def get_item(
             item_id: str,
-            owner_id: OwnerIdType = Depends(self.get_owner_id_dep),
+            owner_id: OwnerIdType | None = Depends(self.find_owner_id_dep),
             repository: OwnedRepositoryType = Depends(self.get_repository_dep),
         ):
-            item = repository.get_by_id(item_id, owner_id=owner_id)
+            item = (
+                None
+                if owner_id is None
+                else repository.get_by_id(item_id, owner_id=owner_id)
+            )
             if item is None:
                 raise self._not_found(item_id)
             return response_model(data=item)
@@ -200,10 +214,14 @@ class BaseOwnedCrudRouter(
         async def update_item(
             item_id: str,
             item_data: update_schema_class = Body(...),  # type: ignore
-            owner_id: OwnerIdType = Depends(self.get_owner_id_dep),
+            owner_id: OwnerIdType | None = Depends(self.find_owner_id_dep),
             repository: OwnedRepositoryType = Depends(self.get_repository_dep),
         ):
-            item = repository.update(item_id, item_data, owner_id=owner_id)
+            item = (
+                None
+                if owner_id is None
+                else repository.update(item_id, item_data, owner_id=owner_id)
+            )
             if item is None:
                 raise self._not_found(item_id)
             return response_model(data=item)
@@ -217,10 +235,10 @@ class BaseOwnedCrudRouter(
         )
         async def delete_item(
             item_id: str,
-            owner_id: OwnerIdType = Depends(self.get_owner_id_dep),
+            owner_id: OwnerIdType | None = Depends(self.find_owner_id_dep),
             repository: OwnedRepositoryType = Depends(self.get_repository_dep),
         ):
-            if not repository.delete(item_id, owner_id=owner_id):
+            if owner_id is None or not repository.delete(item_id, owner_id=owner_id):
                 raise self._not_found(item_id)
             return DeleteResponse(
                 data={
