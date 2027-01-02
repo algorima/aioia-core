@@ -1,10 +1,10 @@
 import json
 import warnings
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from collections.abc import Set as AbstractSet
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any, Final, Generic, Literal, TypeVar, cast
+from typing import Any, Final, Generic, Literal, TypeVar, cast, overload
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -21,7 +21,10 @@ from aioia_core.errors import (
     ErrorResponse,
 )
 from aioia_core.factories import BaseRepositoryFactory
-from aioia_core.fastapi.admin_user_dependency import create_admin_user_dependency
+from aioia_core.fastapi.admin_user_dependency import (
+    create_admin_user_dependency,
+    reject_non_admin,
+)
 from aioia_core.fastapi.db_session_dependency import create_db_session_dependency
 from aioia_core.fastapi.token_user_dependency import (
     TOKEN_TYPE_CLAIMS as _TOKEN_TYPE_CLAIMS,
@@ -111,12 +114,28 @@ class BaseCrudRouter(
 ):
     # pylint: disable=too-many-instance-attributes
     """
-    Base FastAPI CRUD router with JWT authentication and admin authorization.
+    Base FastAPI CRUD router with admin authorization.
 
     This base class provides complete CRUD operations that require admin privileges.
-    All endpoints are protected by both JWT authentication and admin role verification.
+    The application says who is an administrator through ``admin_dependency``.
     """
 
+    @overload
+    def __init__(  # pylint: disable=too-many-arguments
+        self,
+        model_class: type[ModelType],
+        create_schema: type[CreateSchemaType],
+        update_schema: type[UpdateSchemaType],
+        *,
+        db_dependency: Callable[..., Iterator[Session]],
+        admin_dependency: Callable[..., Any] | None = None,
+        resource_name: str,
+        tags: Sequence[str],
+        repository_factory: Any,
+    ) -> None: ...
+
+    # Deprecated form, to be removed in 6.0
+    @overload
     def __init__(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self,
         model_class: type[ModelType],
@@ -127,32 +146,70 @@ class BaseCrudRouter(
         jwt_secret_key: str | None,
         resource_name: str,
         tags: Sequence[str],
-        repository_factory=None,
-        manager_factory=None,  # Deprecated
+        repository_factory: Any = None,
+        manager_factory: Any = None,
         *,
         jwt_audience: str | None = None,
         jwt_accepted_token_type: str | None = None,
-    ):
+    ) -> None: ...
+
+    def __init__(  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
+        self,
+        model_class: type[ModelType],
+        create_schema: type[CreateSchemaType],
+        update_schema: type[UpdateSchemaType],
+        db_session_factory: sessionmaker | None = None,
+        user_info_provider: UserInfoProvider | None = None,
+        jwt_secret_key: str | None = None,
+        resource_name: str | None = None,
+        tags: Sequence[str] | None = None,
+        repository_factory: Any = None,
+        manager_factory: Any = None,  # Deprecated
+        *,
+        db_dependency: Callable[..., Iterator[Session]] | None = None,
+        admin_dependency: Callable[..., Any] | None = None,
+        jwt_audience: str | None = None,
+        jwt_accepted_token_type: str | None = None,
+    ) -> None:
         """
-        Initialize the CRUD router with concrete schema types and admin authentication.
+        Initialize the CRUD router with concrete schema types and admin authorization.
+
+        Pass ``db_dependency`` and ``admin_dependency``. The arguments marked
+        deprecated below are the other way to give the router a session and an
+        administrator check. They warn, will be removed in 6.0, and cannot be
+        mixed with these two.
+
+        A router built with ``db_dependency`` does not know about users, so it has
+        no ``get_current_user_id_dep``, ``get_current_user_role_dep``,
+        ``db_session_factory``, ``user_info_provider`` or ``jwt_*`` attributes. A
+        subclass that needs them receives its own.
 
         Args:
             model_class: The Pydantic model class for responses
             create_schema: The Pydantic schema class for create operations
             update_schema: The Pydantic schema class for update operations
-            db_session_factory: SQLAlchemy session factory
+            db_dependency: FastAPI dependency that yields the request's DB session,
+                such as the result of ``create_db_session_dependency``. An
+                ``admin_dependency`` that reads the database shares that session
+                when it depends on this same function.
+            admin_dependency: FastAPI dependency that lets an administrator
+                through and raises ``HTTPException`` for anyone else, such as the
+                result of ``create_admin_user_dependency``. Without it every admin
+                route answers 403.
+            db_session_factory: (Deprecated) SQLAlchemy session factory
             repository_factory: Factory for creating database repositories
-            user_info_provider: Provider for user information lookup (None = no auth)
-            jwt_secret_key: JWT secret key for authentication
+            user_info_provider: (Deprecated) Provider for user information lookup
+                (None = no auth)
+            jwt_secret_key: (Deprecated) JWT secret key for authentication
             resource_name: Name of the resource (for URLs and error messages)
             tags: OpenAPI tags for the endpoints
             manager_factory: (Deprecated) Use repository_factory instead
-            jwt_audience: The one audience this router accepts. A token whose
+            jwt_audience: (Deprecated) The one audience this router accepts. A token whose
                 ``aud`` claim does not include it is rejected. A token with no
                 ``aud`` claim is still accepted, so issuers can add ``aud``
                 gradually. None (default) expects no audience, so python-jose
                 rejects every token that carries an ``aud`` claim.
-            jwt_accepted_token_type: The only value this router accepts in the
+            jwt_accepted_token_type: (Deprecated) The only value this router accepts in the
                 claims that name a token's kind: ``type`` (written by
                 flask-jwt-extended) and ``token_type`` (written by a consumer's
                 own authorization server).
@@ -177,6 +234,27 @@ class BaseCrudRouter(
 
         if repository_factory is None:
             raise ValueError("repository_factory is required")
+        if resource_name is None or tags is None:
+            raise TypeError("resource_name and tags are required")
+
+        if db_dependency is not None:
+            mixed = {
+                "db_session_factory": db_session_factory,
+                "user_info_provider": user_info_provider,
+                "jwt_secret_key": jwt_secret_key,
+                "jwt_audience": jwt_audience,
+                "jwt_accepted_token_type": jwt_accepted_token_type,
+                "manager_factory": manager_factory,
+            }
+            names = [name for name, value in mixed.items() if value is not None]
+            if names:
+                raise ValueError(
+                    f"{', '.join(names)} cannot be passed together with db_dependency"
+                )
+        elif admin_dependency is not None:
+            raise ValueError("admin_dependency needs db_dependency")
+        elif db_session_factory is None:
+            raise ValueError("db_dependency is required")
 
         # Startup validation: JWT requires user_info_provider
         if jwt_secret_key is not None and user_info_provider is None:
@@ -191,17 +269,31 @@ class BaseCrudRouter(
         self.model_class = model_class
         self.create_schema = create_schema
         self.update_schema = update_schema
-        self.db_session_factory = db_session_factory
         self.repository_factory = repository_factory
-        self.user_info_provider = user_info_provider
-        self.jwt_secret_key = jwt_secret_key
-        self.jwt_audience = jwt_audience
-        self.jwt_accepted_token_type = jwt_accepted_token_type
         self.resource_name = resource_name
         self.router = APIRouter(tags=list(tags))
 
-        # Create dependency functions to avoid 'self' in FastAPI dependencies
-        self._create_auth_dependencies()
+        if db_dependency is None:
+            warnings.warn(
+                "db_session_factory, user_info_provider and jwt_* are deprecated and "
+                "will be removed in 6.0. Pass db_dependency and admin_dependency.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+            assert db_session_factory is not None  # checked above
+            self.db_session_factory = db_session_factory
+            self.user_info_provider = user_info_provider
+            self.jwt_secret_key = jwt_secret_key
+            self.jwt_audience = jwt_audience
+            self.jwt_accepted_token_type = jwt_accepted_token_type
+            # Create dependency functions to avoid 'self' in FastAPI dependencies
+            self._create_auth_dependencies()
+        else:
+            self.get_db_dep = db_dependency
+            self.get_admin_user_dep = admin_dependency or reject_non_admin
+
+        # Create the repository dependency on the session dependency chosen above
+        self._create_repository_dependency()
 
         # Register routes
         self._register_routes()
@@ -256,10 +348,6 @@ class BaseCrudRouter(
 
             return read_user_role(user_id, db, self.user_info_provider)
 
-        def get_repository(db: Session = Depends(get_db)) -> RepositoryType:
-            """Repository dependency with simplified DB session handling"""
-            return self.repository_factory.create_repository(db)
-
         # Store as instance attributes
         self.get_db_dep = get_db
         self.get_current_user_role_dep = get_current_user_role
@@ -267,8 +355,14 @@ class BaseCrudRouter(
             user_id_dependency=get_user_id_from_token,
             user_role_dependency=get_current_user_role,
         )
-        self._get_repository_dep = get_repository
         self.get_current_user_id_dep = get_user_id_from_token
+
+    def _create_repository_dependency(self):
+        def get_repository(db: Session = Depends(self.get_db_dep)) -> RepositoryType:
+            """Repository dependency with simplified DB session handling"""
+            return self.repository_factory.create_repository(db)
+
+        self._get_repository_dep = get_repository
 
     @property
     def get_repository_dep(self):
