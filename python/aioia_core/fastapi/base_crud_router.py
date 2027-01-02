@@ -10,7 +10,6 @@ import sentry_sdk
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from humps import decamelize
-from jose import JWTError, jwt
 from pydantic import BaseModel
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -25,6 +24,15 @@ from aioia_core.errors import (
     ErrorResponse,
 )
 from aioia_core.factories import BaseRepositoryFactory
+from aioia_core.fastapi.db_session_dependency import create_db_session_dependency
+from aioia_core.fastapi.token_user_dependency import (
+    TOKEN_TYPE_CLAIMS as _TOKEN_TYPE_CLAIMS,
+)
+from aioia_core.fastapi.token_user_dependency import (
+    optional_security,
+    read_user_id_from_token,
+    validate_jwt_option,
+)
 from aioia_core.types import (
     CrudFilter,
     DatabaseRepositoryProtocol,
@@ -40,13 +48,9 @@ FactoryRepositoryType = TypeVar(
 )
 
 security = HTTPBearer()
-optional_security = HTTPBearer(auto_error=False)
 
-# Names of the claims that tell access tokens apart from other token kinds (for
-# example refresh tokens). Issuers disagree on the name: flask-jwt-extended writes
-# ``type`` and a consumer's own authorization server writes ``token_type``. See
-# BaseCrudRouter's ``jwt_accepted_token_type``.
-TOKEN_TYPE_CLAIMS = ("type", "token_type")
+# Still importable from this module, where it used to be defined
+TOKEN_TYPE_CLAIMS = _TOKEN_TYPE_CLAIMS
 
 
 class _QueryFieldAccess(Enum):
@@ -59,32 +63,6 @@ class _QueryFieldAccess(Enum):
 ANY_QUERY_FIELD: Final = _QueryFieldAccess.ANY
 
 AllowedQueryFields = AbstractSet[str] | Literal[_QueryFieldAccess.ANY]
-
-
-def _validate_jwt_option(name: str, value: str | None) -> None:
-    """Reject a JWT option value that cannot be what the caller meant.
-
-    An empty string is almost always an unset setting, and it does not switch the
-    check off. If it were accepted:
-
-    - As an audience, python-jose would compare ``""`` like any other value. A
-      token with no ``aud``, with ``aud`` equal to ``""`` or with a list of
-      strings that contains ``""`` would pass. Every other token that carries
-      ``aud`` would get 401, a ``[]`` or a malformed ``aud`` included. Compared
-      with no audience, the only difference is for ``aud`` equal to ``""`` and
-      for the lists of strings that contain it, which pass instead of getting 401.
-    - As an accepted token type, a token with a ``type`` or ``token_type`` claim
-      whose value is not ``""`` would get 401. A token with no such claim passes.
-
-    A list is not a string either. As an audience python-jose would raise on
-    every request, tokens without ``aud`` included. As an accepted token type,
-    a kind claim that is not an equal list would get 401, because the claim is
-    compared with ``!=``, and a token with no kind claim passes.
-    """
-    if value is None:
-        return
-    if not isinstance(value, str) or not value:
-        raise ValueError(f"{name} must be a non-empty string when provided.")
 
 
 class PaginatedResponse(BaseModel, Generic[ModelType]):
@@ -208,8 +186,8 @@ class BaseCrudRouter(
                 "JWT authentication cannot work without a way to look up user information."
             )
 
-        _validate_jwt_option("jwt_audience", jwt_audience)
-        _validate_jwt_option("jwt_accepted_token_type", jwt_accepted_token_type)
+        validate_jwt_option("jwt_audience", jwt_audience)
+        validate_jwt_option("jwt_accepted_token_type", jwt_accepted_token_type)
 
         self.model_class = model_class
         self.create_schema = create_schema
@@ -232,13 +210,10 @@ class BaseCrudRouter(
     def _create_auth_dependencies(self):
         """Create dependency functions that FastAPI can properly handle"""
 
-        def get_db():
-            """Database session dependency"""
-            db = self.db_session_factory()
-            try:
-                yield db
-            finally:
-                db.close()
+        # Reads self.db_session_factory on each request, not once here
+        get_db = create_db_session_dependency(
+            lambda: self.db_session_factory()  # pylint: disable=unnecessary-lambda
+        )
 
         def get_user_id_from_token(
             credentials: HTTPAuthorizationCredentials | None = Depends(
@@ -257,33 +232,12 @@ class BaseCrudRouter(
             if not credentials:
                 return None
 
-            try:
-                payload = jwt.decode(
-                    credentials.credentials,
-                    self.jwt_secret_key,
-                    algorithms=["HS256"],
-                    audience=self.jwt_audience,
-                )
-                if self.jwt_accepted_token_type is not None:
-                    for claim in TOKEN_TYPE_CLAIMS:
-                        if (
-                            claim in payload
-                            and payload[claim] != self.jwt_accepted_token_type
-                        ):
-                            raise JWTError(f"Unexpected '{claim}' claim in token")
-                user_id: str | None = payload.get("sub")
-                if user_id is None:
-                    raise JWTError("No 'sub' claim in token")
-                return user_id
-            except JWTError as exc:
-                raise HTTPException(
-                    status_code=status.HTTP_401_UNAUTHORIZED,
-                    detail={
-                        "detail": "Invalid authentication credentials",
-                        "code": INVALID_TOKEN,
-                    },
-                    headers={"WWW-Authenticate": "Bearer"},
-                ) from exc
+            return read_user_id_from_token(
+                credentials.credentials,
+                jwt_secret_key=self.jwt_secret_key,
+                jwt_audience=self.jwt_audience,
+                jwt_accepted_token_type=self.jwt_accepted_token_type,
+            )
 
         def get_current_user_role(
             user_id: str | None = Depends(get_user_id_from_token),
