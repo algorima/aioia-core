@@ -6,7 +6,6 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Final, Generic, Literal, TypeVar, cast
 
-import sentry_sdk
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from humps import decamelize
@@ -15,15 +14,14 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from aioia_core.auth import UserInfoProvider, UserRole
 from aioia_core.errors import (
-    FORBIDDEN,
     INVALID_QUERY_PARAMS,
-    INVALID_TOKEN,
     RESOURCE_CREATION_FAILED,
     RESOURCE_NOT_FOUND,
     RESOURCE_UPDATE_FAILED,
     ErrorResponse,
 )
 from aioia_core.factories import BaseRepositoryFactory
+from aioia_core.fastapi.admin_user_dependency import create_admin_user_dependency
 from aioia_core.fastapi.db_session_dependency import create_db_session_dependency
 from aioia_core.fastapi.token_user_dependency import (
     TOKEN_TYPE_CLAIMS as _TOKEN_TYPE_CLAIMS,
@@ -33,6 +31,7 @@ from aioia_core.fastapi.token_user_dependency import (
     read_user_id_from_token,
     validate_jwt_option,
 )
+from aioia_core.fastapi.user_role_dependency import read_user_role
 from aioia_core.types import (
     CrudFilter,
     DatabaseRepositoryProtocol,
@@ -255,47 +254,7 @@ class BaseCrudRouter(
                 # No user info provider = no authorization check
                 return None
 
-            user_info = self.user_info_provider.get_user_info(user_id, db)
-            if user_info is None:
-                raise HTTPException(
-                    status_code=status.HTTP_401_UNAUTHORIZED,
-                    detail={
-                        "detail": "User associated with token not found",
-                        "code": INVALID_TOKEN,
-                    },
-                    headers={"WWW-Authenticate": "Bearer"},
-                )
-
-            # Set user context for monitoring tools (Sentry, DataDog, etc.)
-            sentry_user = {
-                "id": user_info.user_id,
-                "username": user_info.username,
-            }
-            if user_info.email is not None:
-                sentry_user["email"] = user_info.email
-            sentry_sdk.set_user(sentry_user)
-
-            return user_info.role
-
-        def get_admin_user(
-            user_id: str | None = Depends(get_user_id_from_token),
-            role: UserRole | None = Depends(get_current_user_role),
-        ) -> str:
-            """
-            Admin authorization dependency - requires admin role.
-            Returns the admin user's ID if authorized.
-            """
-            if role != UserRole.ADMIN:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail={
-                        "detail": "Admin access required",
-                        "code": FORBIDDEN,
-                    },
-                )
-            # get_current_user_role ensures user_id is str when role is ADMIN
-            assert user_id is not None, "Admin user must have user_id"
-            return user_id
+            return read_user_role(user_id, db, self.user_info_provider)
 
         def get_repository(db: Session = Depends(get_db)) -> RepositoryType:
             """Repository dependency with simplified DB session handling"""
@@ -304,7 +263,10 @@ class BaseCrudRouter(
         # Store as instance attributes
         self.get_db_dep = get_db
         self.get_current_user_role_dep = get_current_user_role
-        self.get_admin_user_dep = get_admin_user
+        self.get_admin_user_dep = create_admin_user_dependency(
+            user_id_dependency=get_user_id_from_token,
+            user_role_dependency=get_current_user_role,
+        )
         self._get_repository_dep = get_repository
         self.get_current_user_id_dep = get_user_id_from_token
 
